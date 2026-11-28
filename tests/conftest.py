@@ -41,6 +41,11 @@ def restore_global_random_state() -> Iterator[None]:
 
 
 @pytest.fixture
-def synthetic_image_pair():
-    """GPU 없이 테스트할 수 있는 작은 합성 (LR, HR) 텐서 쌍 스텁."""
-    pytest.skip("Skeleton fixture: provide small deterministic RGB LR/HR tensors once implemented.")
+def synthetic_image_pair() -> tuple[torch.Tensor, torch.Tensor]:
+    """GPU 없이 테스트할 수 있는 작은 합성 (LR, HR) RGB 텐서 쌍."""
+    from sr_pipeline.common.bicubic import bicubic_resize
+
+    generator = torch.Generator().manual_seed(0)
+    hr = torch.rand(1, 3, 32, 32, generator=generator, dtype=torch.float32)
+    lr = bicubic_resize(hr, 0.25, antialiasing=True).clamp(0.0, 1.0)
+    return lr, hr
