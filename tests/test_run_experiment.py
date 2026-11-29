@@ -15,7 +15,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from experiment_fixtures import DATASETS, POOL_ID, REPO_ROOT, args_for, git, only_run_dir
+from experiment_helpers import DATASETS, POOL_ID, REPO_ROOT, args_for, git, only_run_dir
 from sr_pipeline.data.prepare import pack_archive
 from sr_pipeline.engine.runtime_data import extract_data_archive, sha256_of
 

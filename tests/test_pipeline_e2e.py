@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from experiment_fixtures import DATASETS, POOL_ID, REPO_ROOT, args_for, git, only_run_dir
+from experiment_helpers import DATASETS, POOL_ID, REPO_ROOT, SYNTHETIC_PILOT_DETERMINED, args_for, git, only_run_dir
 
 pytestmark = pytest.mark.usefixtures("restore_global_random_state")
 
@@ -70,17 +70,28 @@ def test_all_configs_run_end_to_end_on_tiny_synthetic_data(
     assert set(per_image[["dataset", "image_id"]].itertuples(index=False, name=None)) == expected_images
     assert per_image[METRICS].notna().all().all()
 
+    representative = SYNTHETIC_PILOT_DETERMINED["representative_images"]
+    expected_pngs = {
+        f"{dataset}/{image_id}_{kind}{suffix}.png"
+        for dataset, kinds in representative.items()
+        for kind, image_id in kinds.items()
+        for suffix in ("", "_roi")
+    }
+    images_dir = run_dir / "images"
+    assert {path.relative_to(images_dir).as_posix() for path in images_dir.rglob("*.png")} == expected_pngs
+
     if config_id != "bicubic":
         train_log = json.loads((run_dir / "train_log.json").read_text(encoding="utf-8"))
         assert train_log["epochs_done"] == train_log["epochs_total"] == 1
 
 
+@pytest.mark.parametrize("config_id", ["AB", "C"])  # AB: 에지 손실·Y 경로, C: 전역 잔차 경로
 def test_same_config_and_seed_reproducible(
-    cli: ModuleType, tmp_path: Path, fair_path: Path, prepared_data: Path
+    config_id: str, cli: ModuleType, tmp_path: Path, fair_path: Path, prepared_data: Path
 ) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
     for root in (first, second):
-        cli.main(args_for(root, fair_path, config="AB", seed=0, data_dir=prepared_data))
+        cli.main(args_for(root, fair_path, config=config_id, seed=0, data_dir=prepared_data))
     first_run, second_run = only_run_dir(first / "records"), only_run_dir(second / "records")
 
     for file_name, timing_fields in (("summary.csv", TIMING_FIELDS), ("per_image.csv", [])):
