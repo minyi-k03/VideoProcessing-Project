@@ -1,0 +1,22 @@
+{
+  "rule": "테스트셋별로 파일럿 베이스라인 PSNR(Y) 오름차순(동률은 image_id 순)에서 worst = 첫 번째, median = 인덱스 (N-1)//2",
+  "source": "per_image_diagnosis.csv",
+  "representative_images": {
+    "Set5": {
+      "median": "bird",
+      "worst": "butterfly"
+    },
+    "Set14": {
+      "median": "coastguard",
+      "worst": "comic"
+    },
+    "BSD100": {
+      "median": "271035",
+      "worst": "167083"
+    },
+    "Urban100": {
+      "median": "img_031",
+      "worst": "img_011"
+    }
+  }
+}

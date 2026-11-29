@@ -1,0 +1,202 @@
+"""에지 손실 λ 파일럿 선택 (ADR-0004, Task T4.2).
+
+구성 A(에지 손실)의 λ 후보를 같은 학습 조건에서 짧게 돌려 `fair_comparison.yaml`의 `edge_loss_lambda`를 정하는 근거를 만든다.
+파일럿 결과는 `results/pilot/`에 두고 결과 표에 넣지 않는다.
+
+선택 규칙(결과를 보기 전에 고정):
+1. 시드별로 (A − 같은 시드의 베이스라인) PSNR(Y) 차이를 테스트셋 평균(테스트셋마다 같은 비중)한 뒤, 시드 평균을 Δ로 한다.
+2. Δ가 가장 큰 후보를 찾는다. 모든 후보의 Δ가 0 이하면 고르지 않는다(사람이 ADR-0004의 후속 검토를 한다).
+3. 최고 Δ와의 차이가 최고 후보의 시드 간 편차(시드별 Δ의 최대−최소) 이내인 후보를 "구별되지 않는 후보"로 보고, 그중 가장 작은 λ를 고른다.
+   (에지 손실이 강하면 에지가 과장되어 PSNR(Y)이 떨어질 수 있다는 ADR-0004의 지침: λ는 작게.)
+
+폴더 구조 (`load_lambda_pilot`): `<root>/baseline/`과 후보마다 하나의 `<root>/<이름>/`이 있고,
+각각 `fair.yaml`(그 실행에 쓴 점검용 공정 비교 조건 사본)과 `runs/<run_id>/{summary.csv,train_log.json}`을 가진다.
+λ는 폴더 이름이 아니라 `fair.yaml`의 `pilot_determined.edge_loss_lambda`에서 읽는다.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import yaml
+
+from sr_pipeline.engine.trainer import COMPLETE, TRAIN_LOG_FILENAME
+
+BASELINE_DIR = "baseline"
+BASELINE_CONFIG_ID = "baseline"
+CANDIDATE_CONFIG_ID = "A"
+FAIR_COPY_FILENAME = "fair.yaml"
+RULE = (
+    "시드별 (A − 같은 시드 베이스라인) PSNR(Y) 차이를 테스트셋 평균한 뒤 시드 평균(Δ)으로 비교한다. "
+    "최고 Δ와의 차이가 최고 후보의 시드 간 편차(최대−최소) 이내인 후보 중 가장 작은 λ를 고른다. "
+    "모든 후보의 Δ가 0 이하면 고르지 않는다."
+)
+LIMITATIONS = [
+    "평가가 테스트셋(Set5·Set14·BSD100·Urban100)의 PSNR(Y)이다. 학습 중 DIV2K 검증셋 평가 경로가 저장소에 없어 검증셋으로 고르지 못했다.",
+    "λ는 구성 A(RGB 손실)에서 정했고 AB(정규화 Y 손실)에도 같은 값을 쓴다. Y 맥락에서 최적인지는 확인하지 않았다.",
+    "짧은 파일럿 에폭에서 고른 값이라 본 실행 에폭에서 최적이라는 보장은 없다.",
+]
+_COLUMNS = ("seed", "dataset", "psnr_y", "edge_psnr")
+_EPS = 1e-12
+
+
+def _check_frame(frame: pd.DataFrame, label: str, datasets: list[str], seeds: list[int]) -> pd.DataFrame:
+    missing_columns = [column for column in _COLUMNS if column not in frame.columns]
+    if missing_columns:
+        raise ValueError(f"{label}에 필요한 열이 없습니다: {', '.join(missing_columns)}")
+    frame = frame[list(_COLUMNS)]
+    for column in ("psnr_y", "edge_psnr"):
+        if any(not math.isfinite(float(value)) for value in frame[column]):
+            raise ValueError(f"{label}의 {column}(PSNR)에 유한하지 않은 값이 있습니다.")
+    if frame.duplicated(["seed", "dataset"]).any():
+        raise ValueError(f"{label}에 같은 (seed, dataset) 기록이 중복입니다.")
+    expected = set(itertools.product(seeds, datasets))
+    found = set(zip(frame["seed"].astype(int), frame["dataset"]))
+    if expected - found:
+        raise ValueError(f"{label}에 기록이 누락됐습니다(seed, dataset): {sorted(expected - found)}")
+    if found - expected:
+        raise ValueError(f"{label}에 예상하지 않은 기록이 있습니다(seed, dataset): {sorted(found - expected)}")
+    return frame
+
+
+def _per_seed_means(baseline: pd.DataFrame, candidate: pd.DataFrame, column: str, seeds: list[int]) -> dict[int, float]:
+    merged = candidate.merge(baseline, on=["seed", "dataset"], suffixes=("_candidate", "_baseline"), validate="one_to_one")
+    merged["delta"] = merged[f"{column}_candidate"] - merged[f"{column}_baseline"]
+    means = merged.groupby("seed")["delta"].mean()  # 테스트셋마다 같은 비중
+    return {seed: float(means[seed]) for seed in seeds}
+
+
+def select_lambda(
+    baseline: pd.DataFrame,
+    candidates: dict[float, pd.DataFrame],
+    *,
+    datasets: list[str],
+    seeds: list[int],
+) -> dict[str, Any]:
+    """규칙(`RULE`)대로 λ 후보를 비교해 선택 결과와 후보별 표를 돌려준다. 고를 수 없으면 `selected_lambda`가 `None`이다."""
+    if not candidates:
+        raise ValueError("λ 후보가 없습니다.")
+    base = _check_frame(baseline, "베이스라인 기록", datasets, seeds)
+
+    table: dict[float, dict[str, Any]] = {}
+    for edge_lambda in sorted(candidates):
+        frame = _check_frame(candidates[edge_lambda], f"λ={edge_lambda} 기록", datasets, seeds)
+        by_seed = _per_seed_means(base, frame, "psnr_y", seeds)
+        edge_by_seed = _per_seed_means(base, frame, "edge_psnr", seeds)
+        table[edge_lambda] = {
+            "delta_psnr_y": sum(by_seed.values()) / len(seeds),
+            "delta_psnr_y_by_seed": {str(seed): by_seed[seed] for seed in seeds},
+            "seed_spread": max(by_seed.values()) - min(by_seed.values()),
+            "delta_edge_psnr": sum(edge_by_seed.values()) / len(seeds),
+            "eligible": False,
+        }
+
+    best_lambda = max(sorted(table), key=lambda value: (table[value]["delta_psnr_y"], -value))
+    best = table[best_lambda]
+    selected: float | None
+    if best["delta_psnr_y"] <= 0:
+        selected = None
+        reason = "모든 λ 후보에서 베이스라인 대비 PSNR(Y) 이득 Δ가 0 이하라 고르지 않았다. ADR-0004의 후속 검토(원인 분석, FFT 손실 교체)가 필요하다."
+    else:
+        threshold = best["delta_psnr_y"] - best["seed_spread"] - _EPS
+        for value, row in table.items():
+            row["eligible"] = row["delta_psnr_y"] >= threshold
+        selected = min(value for value, row in table.items() if row["eligible"])
+        reason = (
+            f"최고 Δ는 λ={best_lambda}(Δ={best['delta_psnr_y']:.4f}, 시드 간 편차 {best['seed_spread']:.4f})이고, "
+            f"그 편차 이내인 후보 중 가장 작은 λ={selected}를 골랐다."
+        )
+
+    return {
+        "rule": RULE,
+        "limitations": LIMITATIONS,
+        "datasets": list(datasets),
+        "seeds": list(seeds),
+        "selected_lambda": selected,
+        "reason": reason,
+        "candidates": {str(value): row for value, row in table.items()},
+    }
+
+
+def _read_fair_copy(folder: Path) -> dict[str, Any]:
+    path = folder / FAIR_COPY_FILENAME
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}가 없습니다(그 실행에 쓴 점검용 공정 비교 조건 사본).")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or "pilot_determined" not in data or "fixed_rules" not in data:
+        raise ValueError(f"{path}의 구조가 공정 비교 조건 사본이 아닙니다.")
+    return data
+
+
+def _read_runs(folder: Path, config_id: str, seeds: list[int]) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    frames, logs = [], []
+    for run_dir in sorted((folder / "runs").glob("*/")):
+        log_path = run_dir / TRAIN_LOG_FILENAME
+        summary_path = run_dir / "summary.csv"
+        if not log_path.is_file() or not summary_path.is_file():
+            raise FileNotFoundError(f"{run_dir}에 {TRAIN_LOG_FILENAME}과 summary.csv가 모두 있어야 합니다.")
+        log = json.loads(log_path.read_text(encoding="utf-8"))
+        if log.get("status") != COMPLETE:
+            raise ValueError(f"실행 {run_dir.name}이(가) complete가 아닙니다(status={log.get('status')!r}).")
+        if log.get("config_id") != config_id:
+            raise ValueError(f"{folder.name}에는 구성 {config_id} 실행만 있어야 합니다: {run_dir.name}의 구성은 {log.get('config_id')!r}")
+        frame = pd.read_csv(summary_path, dtype={"dataset": str})
+        frames.append(frame)
+        logs.append(log)
+    if not frames:
+        raise FileNotFoundError(f"{folder / 'runs'} 아래에 실행 기록이 없습니다.")
+    found_seeds = sorted(int(log["seed"]) for log in logs)
+    if found_seeds != sorted(seeds):
+        raise ValueError(f"{folder.name}의 시드 {found_seeds}이(가) 요청한 시드 {sorted(seeds)}와 다릅니다.")
+    return pd.concat(frames, ignore_index=True), logs
+
+
+def load_lambda_pilot(root: Path, seeds: list[int]) -> tuple[pd.DataFrame, dict[float, pd.DataFrame], list[str]]:
+    """파일럿 폴더(`<root>/baseline`, `<root>/<후보>`)를 읽고 비교가 공정한지 확인해 `(베이스라인, {λ: 기록}, 테스트셋)`을 돌려준다.
+
+    λ 외의 학습 조건(`pilot_determined`의 나머지, `fixed_rules`), 코드 커밋, 패치 풀이 폴더마다 다르면 `ValueError`.
+    """
+    root = Path(root)
+    baseline_dir = root / BASELINE_DIR
+    candidate_dirs = sorted(p for p in root.iterdir() if p.is_dir() and p.name != BASELINE_DIR and (p / FAIR_COPY_FILENAME).is_file())
+    if not baseline_dir.is_dir():
+        raise FileNotFoundError(f"{baseline_dir}가 없습니다.")
+    if not candidate_dirs:
+        raise ValueError(f"{root} 아래에 λ 후보 폴더(fair.yaml을 가진 폴더)가 없습니다.")
+
+    base_fair = _read_fair_copy(baseline_dir)
+    baseline, base_logs = _read_runs(baseline_dir, BASELINE_CONFIG_ID, seeds)
+    all_logs = list(base_logs)
+
+    def shared(fair: dict[str, Any]) -> dict[str, Any]:
+        pilot = {k: v for k, v in fair["pilot_determined"].items() if k != "edge_loss_lambda"}
+        return {"fixed_rules": fair["fixed_rules"], "pilot_determined": pilot}
+
+    candidates: dict[float, pd.DataFrame] = {}
+    for folder in candidate_dirs:
+        fair = _read_fair_copy(folder)
+        a, b = shared(base_fair), shared(fair)
+        if a != b:
+            differing = sorted(k for k in a["pilot_determined"].keys() | b["pilot_determined"].keys() if a["pilot_determined"].get(k) != b["pilot_determined"].get(k))
+            if a["fixed_rules"] != b["fixed_rules"]:
+                differing.append("fixed_rules")
+            raise ValueError(f"{folder.name}의 학습 조건이 베이스라인과 λ 외에도 다릅니다: {', '.join(differing)}")
+        edge_lambda = fair["pilot_determined"]["edge_loss_lambda"]
+        if isinstance(edge_lambda, bool) or not isinstance(edge_lambda, (int, float)) or not edge_lambda > 0:
+            raise ValueError(f"{folder.name}의 edge_loss_lambda({edge_lambda!r})가 0보다 큰 수가 아닙니다.")
+        if float(edge_lambda) in candidates:
+            raise ValueError(f"λ={edge_lambda} 후보 폴더가 둘 이상입니다.")
+        frame, logs = _read_runs(folder, CANDIDATE_CONFIG_ID, seeds)
+        candidates[float(edge_lambda)] = frame
+        all_logs += logs
+
+    for key in ("commit", "patch_pool_id"):
+        values = sorted({str(log.get(key)) for log in all_logs})
+        if len(values) != 1:
+            raise ValueError(f"실행들의 {key}가 서로 다릅니다: {values}")
+    return baseline, candidates, list(base_fair["fixed_rules"]["datasets"])
