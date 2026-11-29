@@ -1,0 +1,78 @@
+{
+  "target_minutes": 30.0,
+  "rule": "floor(target_minutes * 60 / 가장 무거운 구성의 에폭당 학습 초)",
+  "heaviest_config_id": "ABC",
+  "recommended_epochs": 308,
+  "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+  "commit": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350",
+  "timing_settings": {
+    "patch_size_hr": 96,
+    "patches_per_epoch": 10000,
+    "batch_size": 16
+  },
+  "configs": {
+    "A": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-A-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 4.771174539200047,
+      "params": 37200,
+      "expected_train_minutes": 24.492029301226907
+    },
+    "AB": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-AB-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 5.566586006350053,
+      "params": 24752,
+      "expected_train_minutes": 28.575141499263605
+    },
+    "ABC": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-ABC-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 5.835300825900322,
+      "params": 24752,
+      "expected_train_minutes": 29.95454423962165
+    },
+    "AC": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-AC-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 4.913862027699724,
+      "params": 37200,
+      "expected_train_minutes": 25.224491742191915
+    },
+    "B": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-B-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 4.171908928950006,
+      "params": 24752,
+      "expected_train_minutes": 21.41579916861003
+    },
+    "BC": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-BC-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 4.246216463399833,
+      "params": 24752,
+      "expected_train_minutes": 21.797244512119143
+    },
+    "Bp": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-Bp-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 3.616312647399991,
+      "params": 37200,
+      "expected_train_minutes": 18.563738256653288
+    },
+    "C": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-C-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 3.6359474515999866,
+      "params": 37200,
+      "expected_train_minutes": 18.664530251546598
+    },
+    "baseline": {
+      "run_id": "aaa92469a9fbf85975fda6d24e8e1c9caa0bc350-baseline-s0",
+      "epochs_measured": 20,
+      "seconds_per_epoch": 4.227771603700103,
+      "params": 37200,
+      "expected_train_minutes": 21.702560898993863
+    }
+  }
+}
