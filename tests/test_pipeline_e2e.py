@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from types import ModuleType
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -14,16 +15,19 @@ from experiment_fixtures import DATASETS, POOL_ID, REPO_ROOT, args_for, git, onl
 
 pytestmark = pytest.mark.usefixtures("restore_global_random_state")
 
-CONFIG_IDS = tuple(yaml.safe_load((REPO_ROOT / "configs" / "experiments.yaml").read_text(encoding="utf-8"))["configs"])
+EXPERIMENT_CONFIGS = yaml.safe_load((REPO_ROOT / "configs" / "experiments.yaml").read_text(encoding="utf-8"))["configs"]
 METRICS = ["psnr_y", "ssim_y", "psnr_rgb", "edge_psnr", "lpips"]
+TIMING_FIELDS = ["infer_ms_net", "infer_ms_total", "train_minutes"]
+
+# SPEC.md "실행 기록 형식"
 SUMMARY_COLUMNS = [
     "run_id", "commit", "config_id", "seed", "patch_pool_id", "switches", "dataset", *METRICS,
-    "psnr_y_pre_rgb", "params", "infer_ms_net", "infer_ms_total", "train_minutes", "status",
+    "psnr_y_pre_rgb", "params", *TIMING_FIELDS, "status",
 ]
 PER_IMAGE_COLUMNS = ["run_id", "dataset", "image_id", *METRICS]
 
 
-@pytest.mark.parametrize("config_id", CONFIG_IDS)
+@pytest.mark.parametrize("config_id", tuple(EXPERIMENT_CONFIGS))
 def test_all_configs_run_end_to_end_on_tiny_synthetic_data(
     config_id: str, cli: ModuleType, tmp_path: Path, fair_path: Path, prepared_data: Path, code_repo: Path
 ) -> None:
@@ -34,16 +38,29 @@ def test_all_configs_run_end_to_end_on_tiny_synthetic_data(
     commit = git(code_repo, "rev-parse", "HEAD")
     assert run_dir.name == f"{commit}-{config_id}-s{seed}"
 
-    summary = pd.read_csv(run_dir / "summary.csv", dtype={"commit": str})
+    summary = pd.read_csv(run_dir / "summary.csv", dtype=str, keep_default_na=False)
     assert list(summary.columns) == SUMMARY_COLUMNS
     assert sorted(summary["dataset"]) == sorted(DATASETS)
     assert set(summary["run_id"]) == {run_dir.name}
     assert set(summary["commit"]) == {commit}
     assert set(summary["config_id"]) == {config_id}
-    assert set(summary["seed"]) == {seed}
+    assert set(summary["seed"]) == {str(seed)}
     assert set(summary["patch_pool_id"]) == {POOL_ID}
     assert set(summary["status"]) == {"complete"}
-    assert summary[METRICS].notna().all().all()
+    assert summary[METRICS].apply(pd.to_numeric).notna().all().all()
+
+    switches = EXPERIMENT_CONFIGS[config_id]["switches"]
+    expected_switches = "+".join(name for name in ("A", "B", "C", "Bp") if switches[name]) or "none"
+    assert summary["switches"].eq(expected_switches).all()
+    if switches["B"]:
+        assert pd.to_numeric(summary["psnr_y_pre_rgb"]).notna().all()
+    else:
+        assert summary["psnr_y_pre_rgb"].eq("").all()
+
+    numeric_fields = summary[["params", *TIMING_FIELDS]].apply(pd.to_numeric)
+    assert np.isfinite(numeric_fields).all().all()
+    if config_id == "bicubic":
+        assert numeric_fields["infer_ms_net"].eq(0.0).all()
 
     per_image = pd.read_csv(run_dir / "per_image.csv")
     assert list(per_image.columns) == PER_IMAGE_COLUMNS
@@ -66,11 +83,9 @@ def test_same_config_and_seed_reproducible(
         cli.main(args_for(root, fair_path, config="AB", seed=0, data_dir=prepared_data))
     first_run, second_run = only_run_dir(first / "records"), only_run_dir(second / "records")
 
-    timing = ["train_minutes", "infer_ms_net", "infer_ms_total"]
-    first_summary = pd.read_csv(first_run / "summary.csv", float_precision="round_trip").drop(columns=timing)
-    second_summary = pd.read_csv(second_run / "summary.csv", float_precision="round_trip").drop(columns=timing)
-    pd.testing.assert_frame_equal(first_summary, second_summary, check_exact=True)
-
-    first_per_image = pd.read_csv(first_run / "per_image.csv", float_precision="round_trip")
-    second_per_image = pd.read_csv(second_run / "per_image.csv", float_precision="round_trip")
-    pd.testing.assert_frame_equal(first_per_image, second_per_image, check_exact=True)
+    for file_name, timing_fields in (("summary.csv", TIMING_FIELDS), ("per_image.csv", [])):
+        first_record, second_record = (
+            pd.read_csv(run_dir / file_name, dtype=str, keep_default_na=False).drop(columns=timing_fields)
+            for run_dir in (first_run, second_run)
+        )
+        pd.testing.assert_frame_equal(first_record, second_record, check_exact=True)
