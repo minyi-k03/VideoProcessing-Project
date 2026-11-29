@@ -73,6 +73,16 @@ def test_within_seed_spread_the_smaller_lambda_wins():
     assert result["candidates"]["0.3"]["eligible"] is True
 
 
+def test_candidate_without_gain_is_never_selected_even_when_seed_spread_is_large():
+    baseline = _rows(_flat(30.0))
+    # λ=0.3: 시드 0 Δ=+0.045, 시드 1 Δ=-0.005 → Δ=0.02, 시드 간 편차 0.05 → 단순 임계는 -0.03
+    best = _rows({(0, "S"): 30.045, (0, "T"): 30.045, (1, "S"): 29.995, (1, "T"): 29.995})
+    losing = _rows(_flat(29.98))  # λ=0.01: Δ=-0.02 (임계 안이지만 이득이 없다)
+    result = _select(baseline, {0.3: best, 0.01: losing})
+    assert result["selected_lambda"] == 0.3
+    assert result["candidates"]["0.01"]["eligible"] is False
+
+
 def test_equal_best_delta_prefers_smaller_lambda():
     baseline = _rows(_flat(30.0))
     result = _select(baseline, {1.0: _rows(_flat(30.3)), 0.1: _rows(_flat(30.3))})
@@ -186,8 +196,8 @@ def test_cli_rejects_unfair_or_unfinished_pilot(tmp_path: Path, build, message):
 
 def _unfinished_root(tmp_path: Path) -> Path:
     root = _build_root(tmp_path)
-    shutil_target = root / "lambda_1"
-    for log in shutil_target.glob("runs/*/train_log.json"):
+    unfinished_folder = root / "lambda_1"
+    for log in unfinished_folder.glob("runs/*/train_log.json"):
         data = json.loads(log.read_text(encoding="utf-8"))
         data["status"] = "incomplete"
         log.write_text(json.dumps(data), encoding="utf-8")

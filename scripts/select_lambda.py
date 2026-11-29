@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> dict:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    print(f"{'λ':<8}{'ΔPSNR(Y)':>10}{'시드 편차':>10}{'Δ에지PSNR':>11}  구별 불가")
+    print(f"{'λ':<8}{'ΔPSNR(Y)':>10}{'시드 편차':>10}{'Δ에지PSNR':>11}  적격")
     for edge_lambda, row in result["candidates"].items():
         print(f"{edge_lambda:<8}{row['delta_psnr_y']:>10.4f}{row['seed_spread']:>10.4f}{row['delta_edge_psnr']:>11.4f}  {row['eligible']}")
     print(result["reason"])

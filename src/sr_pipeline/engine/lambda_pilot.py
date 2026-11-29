@@ -6,7 +6,7 @@
 선택 규칙(결과를 보기 전에 고정):
 1. 시드별로 (A − 같은 시드의 베이스라인) PSNR(Y) 차이를 테스트셋 평균(테스트셋마다 같은 비중)한 뒤, 시드 평균을 Δ로 한다.
 2. Δ가 가장 큰 후보를 찾는다. 모든 후보의 Δ가 0 이하면 고르지 않는다(사람이 ADR-0004의 후속 검토를 한다).
-3. 최고 Δ와의 차이가 최고 후보의 시드 간 편차(시드별 Δ의 최대−최소) 이내인 후보를 "구별되지 않는 후보"로 보고, 그중 가장 작은 λ를 고른다.
+3. Δ가 0보다 크고 최고 Δ와의 차이가 최고 후보의 시드 간 편차(시드별 Δ의 최대−최소) 이내인 후보를 "적격 후보"(최고와 구별되지 않는 후보)로 보고, 그중 가장 작은 λ를 고른다.
    (에지 손실이 강하면 에지가 과장되어 PSNR(Y)이 떨어질 수 있다는 ADR-0004의 지침: λ는 작게.)
 
 폴더 구조 (`load_lambda_pilot`): `<root>/baseline/`과 후보마다 하나의 `<root>/<이름>/`이 있고,
@@ -33,13 +33,14 @@ CANDIDATE_CONFIG_ID = "A"
 FAIR_COPY_FILENAME = "fair.yaml"
 RULE = (
     "시드별 (A − 같은 시드 베이스라인) PSNR(Y) 차이를 테스트셋 평균한 뒤 시드 평균(Δ)으로 비교한다. "
-    "최고 Δ와의 차이가 최고 후보의 시드 간 편차(최대−최소) 이내인 후보 중 가장 작은 λ를 고른다. "
+    "Δ가 0보다 크고 최고 Δ와의 차이가 최고 후보의 시드 간 편차(최대−최소) 이내인 후보(적격 후보) 중 가장 작은 λ를 고른다. "
     "모든 후보의 Δ가 0 이하면 고르지 않는다."
 )
 LIMITATIONS = [
     "평가가 테스트셋(Set5·Set14·BSD100·Urban100)의 PSNR(Y)이다. 학습 중 DIV2K 검증셋 평가 경로가 저장소에 없어 검증셋으로 고르지 못했다.",
     "λ는 구성 A(RGB 손실)에서 정했고 AB(정규화 Y 손실)에도 같은 값을 쓴다. Y 맥락에서 최적인지는 확인하지 않았다.",
     "짧은 파일럿 에폭에서 고른 값이라 본 실행 에폭에서 최적이라는 보장은 없다.",
+    "시드가 적어(2개) 시드 간 편차(최대−최소)가 불안정하다. 편차가 우연히 작으면 가장 작은 λ를 고르는 구간이 좁아지고, 크면 넓어진다.",
 ]
 _COLUMNS = ("seed", "dataset", "psnr_y", "edge_psnr")
 _EPS = 1e-12
@@ -105,7 +106,8 @@ def select_lambda(
     else:
         threshold = best["delta_psnr_y"] - best["seed_spread"] - _EPS
         for value, row in table.items():
-            row["eligible"] = row["delta_psnr_y"] >= threshold
+            # 이득이 없는 후보(Δ ≤ 0)는 시드 간 편차가 커도 적격이 아니다.
+            row["eligible"] = row["delta_psnr_y"] > 0 and row["delta_psnr_y"] >= threshold
         selected = min(value for value, row in table.items() if row["eligible"])
         reason = (
             f"최고 Δ는 λ={best_lambda}(Δ={best['delta_psnr_y']:.4f}, 시드 간 편차 {best['seed_spread']:.4f})이고, "
@@ -173,17 +175,18 @@ def load_lambda_pilot(root: Path, seeds: list[int]) -> tuple[pd.DataFrame, dict[
     baseline, base_logs = _read_runs(baseline_dir, BASELINE_CONFIG_ID, seeds)
     all_logs = list(base_logs)
 
-    def shared(fair: dict[str, Any]) -> dict[str, Any]:
+    def conditions_except_lambda(fair: dict[str, Any]) -> dict[str, Any]:
         pilot = {k: v for k, v in fair["pilot_determined"].items() if k != "edge_loss_lambda"}
         return {"fixed_rules": fair["fixed_rules"], "pilot_determined": pilot}
 
     candidates: dict[float, pd.DataFrame] = {}
     for folder in candidate_dirs:
         fair = _read_fair_copy(folder)
-        a, b = shared(base_fair), shared(fair)
-        if a != b:
-            differing = sorted(k for k in a["pilot_determined"].keys() | b["pilot_determined"].keys() if a["pilot_determined"].get(k) != b["pilot_determined"].get(k))
-            if a["fixed_rules"] != b["fixed_rules"]:
+        base_conditions, candidate_conditions = conditions_except_lambda(base_fair), conditions_except_lambda(fair)
+        if base_conditions != candidate_conditions:
+            base_pilot, candidate_pilot = base_conditions["pilot_determined"], candidate_conditions["pilot_determined"]
+            differing = sorted(k for k in base_pilot.keys() | candidate_pilot.keys() if base_pilot.get(k) != candidate_pilot.get(k))
+            if base_conditions["fixed_rules"] != candidate_conditions["fixed_rules"]:
                 differing.append("fixed_rules")
             raise ValueError(f"{folder.name}의 학습 조건이 베이스라인과 λ 외에도 다릅니다: {', '.join(differing)}")
         edge_lambda = fair["pilot_determined"]["edge_loss_lambda"]
