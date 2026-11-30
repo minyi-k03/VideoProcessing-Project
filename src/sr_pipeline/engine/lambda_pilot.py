@@ -14,8 +14,16 @@
 실행의 patch_pool_id는 그 폴더 `fair.yaml`의 값과 같아야 한다. 다른 실행의 기록이 섞이면 Δ가 틀리기 때문이다.
 
 폴더 구조 (`load_lambda_pilot`): `<root>/baseline/`과 후보마다 하나의 `<root>/<이름>/`이 있고,
-각각 `fair.yaml`(그 실행에 쓴 점검용 공정 비교 조건 사본)과 `runs/<run_id>/{summary.csv,train_log.json}`을 가진다.
+각각 `fair.yaml`(그 실행에 쓴 점검용 공정 비교 조건 사본), `runs/<run_id>/{summary.csv,train_log.json}`,
+`run_settings/<config_id>-s<seed>.json`(실행별 설정 해시)을 가진다.
 λ는 폴더 이름이 아니라 `fair.yaml`의 `pilot_determined.edge_loss_lambda`에서 읽는다.
+
+실행별 설정 해시: `train_log.json`에는 λ가 남지 않아(스키마는 본 실행과 같게 둔다) 사본만으로는 사본이 바뀌거나
+맞바뀌었는지 알 수 없다. 그래서 실행 직전에 그 사본의 해시(`settings_sha256`, 트레이너가 체크포인트에 저장하는
+학습 설정 해시와 같은 계산)를 실행별로 남기고(`record_run_settings`), 기록을 재사용하거나(`check_run_settings`)
+λ를 고를 때(`load_lambda_pilot`) 대조한다. 해시 파일은 실행 기록 폴더·체크포인트 폴더 밖에 두어 트레이너·평가기의
+"이미 있으면 거부" 검사와 겹치지 않는다. `source`는 `run_start`(실행 직전 기록) 또는 `backfill`(해시 도입 전 기록을
+커밋된 사본으로 사후 보완)이다.
 """
 
 from __future__ import annotations
@@ -23,6 +31,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +39,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from sr_pipeline.engine.trainer import COMPLETE, TRAIN_LOG_FILENAME
+from sr_pipeline.engine.trainer import COMPLETE, TRAIN_LOG_FILENAME, _settings_fingerprint
 
 BASELINE_DIR = "baseline"
 BASELINE_CONFIG_ID = "baseline"
@@ -38,6 +47,11 @@ CANDIDATE_CONFIG_ID = "A"
 FAIR_COPY_FILENAME = "fair.yaml"
 FAIR_COPY_HEADER = "# T4.2 λ 파일럿 점검용 사본. 공정 비교 조건이 아니다(확정은 T4.2, configs/fair_comparison.yaml).\n"
 SUMMARY_FILENAME = "summary.csv"
+RUN_SETTINGS_DIRNAME = "run_settings"
+SETTINGS_SOURCE_RUN_START = "run_start"
+SETTINGS_SOURCE_BACKFILL = "backfill"
+_SETTINGS_SOURCES = (SETTINGS_SOURCE_RUN_START, SETTINGS_SOURCE_BACKFILL)
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 RULE = (
     "시드별 (A − 같은 시드 베이스라인) PSNR(Y) 차이를 테스트셋 평균한 뒤 시드 평균(Δ)으로 비교한다. "
     "Δ가 0보다 크고 최고 Δ와의 차이가 최고 후보의 시드 간 편차(최대−최소) 이내인 후보(적격 후보) 중 가장 작은 λ를 고른다. "
@@ -221,6 +235,86 @@ def _read_fair_copy(folder: Path) -> dict[str, Any]:
     return data
 
 
+def settings_sha256(fair: dict[str, Any]) -> str:
+    """공정 비교 조건(사본) 전체의 SHA-256. 트레이너가 체크포인트에 저장하는 학습 설정 해시와 같은 계산이다."""
+    return _settings_fingerprint(fair)
+
+
+def _run_settings_name(config_id: str, seed: int) -> str:
+    return f"{config_id}-s{int(seed)}.json"
+
+
+def _check_copy_is_planned(folder: Path, fair: dict[str, Any]) -> None:
+    """폴더의 사본이 이번에 실행하려는 설정과 같은지 확인한다(셀 3이 멈춘 뒤 셀 4·5만 실행하는 경우를 막는다)."""
+    existing = _read_fair_copy(folder)
+    if existing != fair:
+        raise ValueError(
+            f"{folder.name}/{FAIR_COPY_FILENAME}이 이번 설정과 다릅니다(바뀐 키: {', '.join(_differing_keys(existing, fair))}). "
+            "설정을 바꿨다면 그 폴더(기록·설정 해시)와 체크포인트를 지우고 셀 3부터 다시 실행하세요."
+        )
+
+
+def record_run_settings(folder: Path, fair: dict[str, Any], config_id: str, seed: int) -> Path:
+    """실행 직전에 그 실행에 쓸 사본의 해시를 `<folder>/run_settings/<config_id>-s<seed>.json`에 남긴다.
+
+    - 폴더의 사본이 `fair`(이번 설정)와 다르면 `ValueError`
+    - 같은 (구성, 시드)의 실행 기록 폴더가 이미 있으면 `FileExistsError`(기존 기록에 해시를 새로 붙이지 않는다)
+    끝나지 않은 이전 시도의 해시 파일은 덮어쓴다(그 시도의 기록은 호출 전에 지워져 있어야 한다).
+    """
+    folder = Path(folder)
+    _check_copy_is_planned(folder, fair)
+    existing_runs = sorted(p.name for p in (folder / "runs").glob(f"*-{config_id}-s{int(seed)}"))
+    if existing_runs:
+        raise FileExistsError(
+            f"{folder.name}에 {config_id}-s{int(seed)}의 실행 기록({', '.join(existing_runs)})이 있어 설정 해시를 새로 남길 수 없습니다."
+        )
+    path = folder / RUN_SETTINGS_DIRNAME / _run_settings_name(config_id, seed)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {"config_id": config_id, "seed": int(seed), "settings_sha256": settings_sha256(fair), "source": SETTINGS_SOURCE_RUN_START}
+    path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def _read_run_settings(folder: Path, config_id: str, seed: int) -> str:
+    """실행별 설정 해시 파일을 읽고 형식을 확인해 해시를 돌려준다."""
+    name = _run_settings_name(config_id, seed)
+    path = folder / RUN_SETTINGS_DIRNAME / name
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{folder.name}/{RUN_SETTINGS_DIRNAME}/{name}가 없어 {config_id}-s{int(seed)} 기록을 만든 설정을 확인할 수 없습니다."
+        )
+    data = json.loads(path.read_text(encoding="utf-8"))
+    where = f"{folder.name}/{RUN_SETTINGS_DIRNAME}/{name}"
+    if not isinstance(data, dict):
+        raise ValueError(f"{where}의 구조가 설정 해시 파일이 아닙니다.")
+    if data.get("config_id") != config_id:
+        raise ValueError(f"{where}의 config_id({data.get('config_id')!r})가 {config_id!r}가 아닙니다.")
+    if isinstance(data.get("seed"), bool) or data.get("seed") != int(seed):
+        raise ValueError(f"{where}의 seed({data.get('seed')!r})가 {int(seed)}가 아닙니다.")
+    if data.get("source") not in _SETTINGS_SOURCES:
+        raise ValueError(f"{where}의 source({data.get('source')!r})가 {', '.join(_SETTINGS_SOURCES)} 중 하나가 아닙니다.")
+    value = data.get("settings_sha256")
+    if not isinstance(value, str) or not _SHA256_HEX.fullmatch(value):
+        raise ValueError(f"{where}의 settings_sha256({value!r})가 SHA-256 16진 문자열이 아닙니다.")
+    return value
+
+
+def check_run_settings(folder: Path, fair: dict[str, Any], config_id: str, seed: int) -> None:
+    """기록을 재사용하거나 λ를 고르기 전에, 그 기록을 만든 설정이 `fair`(이번 설정)와 같은지 확인한다.
+
+    폴더의 사본이 `fair`와 같고, 실행 직전에 남긴 해시가 `settings_sha256(fair)`와 같아야 한다. 다르면 `ValueError`,
+    해시 파일이 없으면 `FileNotFoundError`.
+    """
+    folder = Path(folder)
+    _check_copy_is_planned(folder, fair)
+    recorded = _read_run_settings(folder, config_id, seed)
+    if recorded != settings_sha256(fair):
+        raise ValueError(
+            f"{folder.name}의 {config_id}-s{int(seed)} 기록을 만든 설정의 settings_sha256이 이번 설정과 다릅니다"
+            "(실행 뒤에 사본이 바뀌었습니다). 그 폴더(기록·설정 해시)와 체크포인트를 지우고 다시 실행하세요."
+        )
+
+
 def _check_summary_matches_log(frame: pd.DataFrame, log: dict[str, Any], run_dir: Path) -> None:
     """summary.csv에 메타 열이 있으면 같은 폴더 train_log.json과 같아야 한다(다른 실행 기록이 섞이지 않게)."""
     for key in _SUMMARY_META:
@@ -238,7 +332,7 @@ def _check_summary_matches_log(frame: pd.DataFrame, log: dict[str, Any], run_dir
 
 
 def _read_runs(
-    folder: Path, config_id: str, seeds: list[int], patch_pool_id: Any, epochs: Any
+    folder: Path, config_id: str, seeds: list[int], patch_pool_id: Any, epochs: Any, copy_sha256: str
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     frames, logs = [], []
     for run_dir in sorted((folder / "runs").glob("*/")):
@@ -268,6 +362,12 @@ def _read_runs(
                 )
         frame = pd.read_csv(summary_path, dtype=_SUMMARY_STRINGS)
         _check_summary_matches_log(frame, log, run_dir)
+        # 기록에 남지 않는 조건(λ 등)은 실행 직전에 남긴 사본 해시로 대조한다(사본 교체·맞바꿈을 잡는다).
+        if _read_run_settings(folder, config_id, log["seed"]) != copy_sha256:
+            raise ValueError(
+                f"실행 {run_dir.name}을 시작할 때의 settings_sha256이 지금 {folder.name}/{FAIR_COPY_FILENAME}의 해시와 다릅니다"
+                "(실행 뒤에 사본이 바뀌었거나 다른 폴더의 사본과 바뀌었습니다)."
+            )
         frames.append(frame)
         logs.append(log)
     if not frames:
@@ -275,6 +375,10 @@ def _read_runs(
     found_seeds = sorted(int(log["seed"]) for log in logs)
     if found_seeds != sorted(seeds):
         raise ValueError(f"{folder.name}의 시드 {found_seeds}이(가) 요청한 시드 {sorted(seeds)}와 다릅니다.")
+    expected_settings = {_run_settings_name(config_id, log["seed"]) for log in logs}
+    orphans = sorted(p.name for p in (folder / RUN_SETTINGS_DIRNAME).glob("*.json") if p.name not in expected_settings)
+    if orphans:
+        raise ValueError(f"{folder.name}/{RUN_SETTINGS_DIRNAME}에 실행 기록이 없는 설정 해시가 있습니다: {', '.join(orphans)}")
     return pd.concat(frames, ignore_index=True), logs
 
 
@@ -284,7 +388,8 @@ def load_lambda_pilot(
     """파일럿 폴더(`<root>/baseline`, `<root>/<후보>`)를 읽고 비교가 공정한지 확인해 `(베이스라인, {λ: 기록}, 테스트셋)`을 돌려준다.
 
     λ 외의 학습 조건(`pilot_determined`의 나머지, `fixed_rules`), 코드 커밋, 패치 풀이 폴더마다 다르거나,
-    기록의 에폭(`epochs_total`·`epochs_done`)이 사본의 `epochs`와 다르면 `ValueError`.
+    기록의 에폭(`epochs_total`·`epochs_done`)이 사본의 `epochs`와 다르거나, 실행 직전에 남긴 설정 해시가 지금 사본의
+    해시와 다르면(사본 교체·맞바꿈) `ValueError`. 설정 해시 파일이 없으면 `FileNotFoundError`, 기록 없는 해시 파일은 `ValueError`.
     `baseline` 외의 하위 폴더는 모두 λ 후보로 보며, `fair.yaml`이 없으면 건너뛰지 않고 `FileNotFoundError`.
     `lambdas`를 주면 후보 폴더의 λ 목록이 정확히 같아야 한다(이번 후보 목록에 없는 이전 폴더가 섞이지 않게).
     """
@@ -304,7 +409,7 @@ def load_lambda_pilot(
     base_fair = _read_fair_copy(baseline_dir)
     pool_id = base_fair["pilot_determined"].get("patch_pool_id")
     epochs = base_fair["pilot_determined"].get("epochs")
-    baseline, base_logs = _read_runs(baseline_dir, BASELINE_CONFIG_ID, seeds, pool_id, epochs)
+    baseline, base_logs = _read_runs(baseline_dir, BASELINE_CONFIG_ID, seeds, pool_id, epochs, settings_sha256(base_fair))
     all_logs = list(base_logs)
 
     def conditions_except_lambda(fair: dict[str, Any]) -> dict[str, Any]:
@@ -324,7 +429,7 @@ def load_lambda_pilot(
         edge_lambda = _check_lambda(fair["pilot_determined"].get("edge_loss_lambda"), f"{folder.name}의 edge_loss_lambda")
         if edge_lambda in candidates:
             raise ValueError(f"λ={edge_lambda} 후보 폴더가 둘 이상입니다.")
-        frame, logs = _read_runs(folder, CANDIDATE_CONFIG_ID, seeds, pool_id, epochs)
+        frame, logs = _read_runs(folder, CANDIDATE_CONFIG_ID, seeds, pool_id, epochs, settings_sha256(fair))
         candidates[edge_lambda] = frame
         all_logs += logs
 

@@ -4,6 +4,7 @@
         --lambdas 0.01 0.03 0.1 0.3 1.0 --out results/pilot/lambda_pilot/lambda_pilot.json
 
 `--root` 아래에 `baseline/`과 후보마다 하나의 폴더가 있어야 한다(구조는 `engine/lambda_pilot.py` 참고).
+실행마다 남긴 설정 해시(`<폴더>/run_settings/<구성>-s<시드>.json`)가 그 폴더 `fair.yaml`의 해시와 다르면 고르지 않고 멈춘다.
 결과는 `configs/fair_comparison.yaml`의 `edge_loss_lambda`를 정하는 근거이고, 이 스크립트가 그 파일을 고치지는 않는다.
 """
 

@@ -18,10 +18,18 @@ from types import ModuleType
 
 import pandas as pd
 import pytest
+import torch
 import yaml
 
 from experiment_helpers import args_for
-from sr_pipeline.engine.lambda_pilot import select_lambda, write_fair_copy
+from sr_pipeline.engine.lambda_pilot import (
+    check_run_settings,
+    record_run_settings,
+    select_lambda,
+    settings_sha256,
+    write_fair_copy,
+)
+from sr_pipeline.engine.trainer import STATE_FILENAME
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATASETS = ["S", "T"]
@@ -189,8 +197,10 @@ def _write_candidate(
 ) -> None:
     folder = root / name
     (folder / "runs").mkdir(parents=True, exist_ok=True)
-    (folder / "fair.yaml").write_text(yaml.safe_dump(_fair(edge_lambda, **fair_overrides)), encoding="utf-8")
+    fair = _fair(edge_lambda, **fair_overrides)
+    (folder / "fair.yaml").write_text(yaml.safe_dump(fair), encoding="utf-8")
     for seed in SEEDS:
+        record_run_settings(folder, fair, config_id, seed)  # 노트북 셀 4처럼 실행 직전에 설정 해시를 남긴다
         run = folder / "runs" / f"c0-{config_id}-s{seed}"
         run.mkdir()
         meta = {"run_id": run.name, "commit": "c0", "config_id": config_id, "patch_pool_id": "pool_x", "status": status}
@@ -236,8 +246,10 @@ def test_cli_selects_lambda_from_run_folders_and_is_reproducible(tmp_path: Path)
 
 
 def test_cli_takes_lambda_from_fair_copy_not_from_folder_name(tmp_path: Path):
-    root = _build_root(tmp_path)
-    (root / "lambda_0.1" / "fair.yaml").write_text(yaml.safe_dump(_fair(0.25)), encoding="utf-8")
+    root = tmp_path / "lambda_pilot"
+    _write_candidate(root, "baseline", 0.0, "baseline", 30.0)
+    _write_candidate(root, "lambda_0.1", 0.25, "A", 30.5)  # 폴더 이름과 다른 λ의 사본으로 실행한 기록
+    _write_candidate(root, "lambda_1", 1.0, "A", 30.2)
     result = _load_cli().main(["--root", str(root), "--seeds", "0", "1", "--out", str(tmp_path / "o.json")])
     assert result["selected_lambda"] == 0.25
 
@@ -373,6 +385,121 @@ def test_write_fair_copy_refuses_to_change_the_copy_behind_existing_records(tmp_
     assert (folder / "fair.yaml").read_bytes() == before
 
 
+# ---- 실행별 설정 해시: 기록을 만든 설정과 지금 설정이 같을 때만 재사용·선택한다 ----
+
+_PLANNED = {"baseline": ("baseline", 0.0), "lambda_0.1": ("A", 0.1), "lambda_1": ("A", 1.0)}
+
+
+def _settings_file(folder: Path, config_id: str, seed: int) -> Path:
+    return folder / "run_settings" / f"{config_id}-s{seed}.json"
+
+
+def _rewrite_all_fair_copies(root: Path, **pilot) -> None:
+    for path in root.glob("*/fair.yaml"):
+        fair = yaml.safe_load(path.read_text(encoding="utf-8"))
+        fair["pilot_determined"].update(pilot)
+        path.write_text(yaml.safe_dump(fair), encoding="utf-8")
+
+
+def test_swapped_fair_copies_are_rejected_even_when_the_candidate_list_matches(tmp_path: Path):
+    # 리뷰 재현 1: 두 후보의 fair.yaml만 맞바꾸면 λ가 서로 바뀐 채 후보 목록 검사를 통과했다.
+    root = _build_root(tmp_path)
+    first, second = root / "lambda_0.1" / "fair.yaml", root / "lambda_1" / "fair.yaml"
+    first_bytes, second_bytes = first.read_bytes(), second.read_bytes()
+    first.write_bytes(second_bytes)
+    second.write_bytes(first_bytes)
+    args = ["--root", str(root), "--seeds", "0", "1", "--lambdas", "0.1", "1.0", "--out", str(tmp_path / "o.json")]
+    with pytest.raises(ValueError, match="settings_sha256"):
+        _load_cli().main(args)
+
+
+def test_changed_epochs_stop_reuse_and_selection_even_when_cell_3_is_skipped(tmp_path: Path):
+    # 리뷰 재현 2: 에폭을 바꿔 셀 3이 멈춘 뒤 셀 4·5만 실행하면 이전 에폭 기록을 그대로 받아들였다.
+    root = _build_root(tmp_path)  # 기록은 3에폭
+    for name, (config_id, edge_lambda) in _PLANNED.items():
+        for seed in SEEDS:
+            check_run_settings(root / name, _fair(edge_lambda), config_id, seed)  # 같은 설정이면 재사용 가능
+    with pytest.raises(ValueError, match="epochs"):
+        write_fair_copy(root / "baseline", _fair(0.0, epochs=4))  # 셀 3은 멈춘다
+    for name, (config_id, edge_lambda) in _PLANNED.items():
+        for seed in SEEDS:  # 셀 4의 재사용 직전과 셀 5의 선택 직전 검사
+            with pytest.raises(ValueError, match="epochs"):
+                check_run_settings(root / name, _fair(edge_lambda, epochs=4), config_id, seed)
+
+
+def test_copy_rewritten_to_the_new_settings_after_the_run_is_rejected(tmp_path: Path):
+    # 기록에 남지 않는 학습 조건(학습률)을 모든 사본에서 똑같이 바꾸면 사본끼리·기록과의 대조는 통과한다. 해시만 잡는다.
+    root = _build_root(tmp_path)
+    _rewrite_all_fair_copies(root, learning_rate=0.002)
+    with pytest.raises(ValueError, match="settings_sha256"):
+        _main(root, tmp_path)
+    with pytest.raises(ValueError, match="settings_sha256"):
+        check_run_settings(root / "lambda_0.1", _fair(0.1, learning_rate=0.002), "A", 0)
+
+
+def test_run_without_settings_hash_is_rejected(tmp_path: Path):
+    root = _build_root(tmp_path)
+    _settings_file(root / "lambda_0.1", "A", 1).unlink()
+    with pytest.raises(FileNotFoundError, match="A-s1"):
+        _main(root, tmp_path)
+    with pytest.raises(FileNotFoundError, match="A-s1"):
+        check_run_settings(root / "lambda_0.1", _fair(0.1), "A", 1)
+
+
+def test_settings_hash_without_run_record_is_rejected(tmp_path: Path):
+    root = _build_root(tmp_path)
+    record_run_settings(root / "lambda_0.1", _fair(0.1), "A", 2)  # 시작했지만 기록이 없는 시도
+    with pytest.raises(ValueError, match="A-s2"):
+        _main(root, tmp_path)
+
+
+@pytest.mark.parametrize("field, value", [("source", "manual"), ("seed", 1), ("config_id", "AB"), ("settings_sha256", "abc")])
+def test_malformed_settings_hash_file_is_rejected(tmp_path: Path, field, value):
+    root = _build_root(tmp_path)
+    path = _settings_file(root / "lambda_0.1", "A", 0)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data[field] = value
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=field):
+        _main(root, tmp_path)
+
+
+def test_backfilled_settings_hash_is_accepted(tmp_path: Path):
+    root = _build_root(tmp_path)
+    for path in root.glob("*/run_settings/*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**data, "source": "backfill"}), encoding="utf-8")
+    assert _main(root, tmp_path)["selected_lambda"] == 0.1
+
+
+def test_record_run_settings_writes_the_hash_of_the_copy_before_the_run(tmp_path: Path):
+    folder = tmp_path / "lambda_0.1"
+    write_fair_copy(folder, _fair(0.1))
+    path = record_run_settings(folder, _fair(0.1), "A", 0)
+    assert path == _settings_file(folder, "A", 0)
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "config_id": "A", "seed": 0, "settings_sha256": settings_sha256(_fair(0.1)), "source": "run_start",
+    }
+    assert settings_sha256(_fair(0.1)) != settings_sha256(_fair(0.03))
+
+
+def test_record_run_settings_refuses_a_copy_other_than_the_planned_settings(tmp_path: Path):
+    folder = tmp_path / "lambda_0.1"
+    write_fair_copy(folder, _fair(0.1))
+    with pytest.raises(ValueError, match="epochs"):
+        record_run_settings(folder, _fair(0.1, epochs=4), "A", 0)
+    assert not (folder / "run_settings").exists()
+
+
+def test_record_run_settings_refuses_to_rebind_an_existing_record(tmp_path: Path):
+    root = _build_root(tmp_path)
+    path = _settings_file(root / "lambda_0.1", "A", 0)
+    before = path.read_bytes()
+    with pytest.raises(FileExistsError, match="A-s0"):
+        record_run_settings(root / "lambda_0.1", _fair(0.1), "A", 0)
+    assert path.read_bytes() == before
+
+
 # ---- 종단 간: run_experiment.py가 만든 실제 기록을 select_lambda.py로 읽는다 (로컬 CPU, 합성 데이터) ----
 
 
@@ -388,11 +515,19 @@ def test_select_lambda_reads_records_written_by_run_experiment(cli, prepared_dat
         fair["pilot_determined"]["edge_loss_lambda"] = edge_lambda
         (folder / "fair.yaml").write_text(yaml.safe_dump(fair, allow_unicode=True), encoding="utf-8")
         for seed in SEEDS:
+            record_run_settings(folder, fair, config_id, seed)  # 노트북 셀 4: 실행 직전에 설정 해시를 남긴다
             # 구성 A의 run_id는 λ와 무관하므로 폴더마다 기록·체크포인트 위치를 나눈다(노트북과 같다).
             argv = args_for(tmp_path, folder / "fair.yaml", config=config_id, seed=seed, data_dir=prepared_data,
                             output_dir=folder / "runs", checkpoint_dir=tmp_path / "ckpt" / name)
             cli.main(argv)
-        assert len(list((folder / "runs").iterdir())) == len(SEEDS)
+        runs = sorted((folder / "runs").iterdir())
+        assert len(runs) == len(SEEDS)
+        # 남긴 해시는 트레이너가 실행 시작 시 체크포인트에 저장한 학습 설정 해시와 같다.
+        for run, seed in zip(runs, SEEDS):
+            state = torch.load(tmp_path / "ckpt" / name / run.name / STATE_FILENAME, map_location="cpu", weights_only=True)
+            recorded = json.loads(_settings_file(folder, config_id, seed).read_text(encoding="utf-8"))
+            assert recorded["settings_sha256"] == state["settings_sha256"]
+            check_run_settings(folder, fair, config_id, seed)
 
     result = _main(root, tmp_path)
 
