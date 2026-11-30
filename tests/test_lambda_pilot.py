@@ -21,7 +21,7 @@ import pytest
 import yaml
 
 from experiment_helpers import args_for
-from sr_pipeline.engine.lambda_pilot import select_lambda
+from sr_pipeline.engine.lambda_pilot import select_lambda, write_fair_copy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATASETS = ["S", "T"]
@@ -320,6 +320,57 @@ def test_cli_rejects_infinite_lambda_in_fair_copy(tmp_path: Path):
     (root / "lambda_0.1" / "fair.yaml").write_text(yaml.safe_dump(_fair(float("inf"))), encoding="utf-8")
     with pytest.raises(ValueError, match="edge_loss_lambda"):
         _main(root, tmp_path)
+
+
+def test_cli_rejects_records_whose_epochs_differ_from_the_fair_copy(tmp_path: Path):
+    # 노트북이 모든 사본을 새 에폭으로 다시 써도, 기록(train_log.json)의 에폭과 다르면 거부한다.
+    root = _build_root(tmp_path)
+    for path in root.glob("*/fair.yaml"):
+        fair = yaml.safe_load(path.read_text(encoding="utf-8"))
+        fair["pilot_determined"]["epochs"] = 40
+        path.write_text(yaml.safe_dump(fair), encoding="utf-8")
+    with pytest.raises(ValueError, match="epochs"):
+        _main(root, tmp_path)
+
+
+def test_cli_requires_candidate_folders_to_match_the_requested_lambdas(tmp_path: Path):
+    root = _build_root(tmp_path)  # 후보 폴더: λ 0.1, 1.0
+    args = ["--root", str(root), "--seeds", "0", "1", "--out", str(tmp_path / "o.json")]
+    assert _load_cli().main(args + ["--lambdas", "0.1", "1.0"])["selected_lambda"] == 0.1
+    # 이번 후보 목록에 없는 이전 폴더(λ=1.0)가 남아 있으면 섞지 않고 멈춘다.
+    with pytest.raises(ValueError, match="λ"):
+        _load_cli().main(args + ["--lambdas", "0.1"])
+    with pytest.raises(ValueError, match="λ"):
+        _load_cli().main(args + ["--lambdas", "0.1", "1.0", "3.0"])
+
+
+# ---- 점검용 사본 쓰기: 완료 기록이 있으면 덮어쓰지 않는다 ----
+
+
+def test_write_fair_copy_writes_when_absent_and_overwrites_while_no_records(tmp_path: Path):
+    folder = tmp_path / "lambda_0.1"
+    assert write_fair_copy(folder, _fair(0.1)) == "written"
+    assert yaml.safe_load((folder / "fair.yaml").read_text(encoding="utf-8")) == _fair(0.1)
+    assert write_fair_copy(folder, _fair(0.1, epochs=5)) == "written"  # 아직 실행 기록이 없으면 바꿔도 된다
+    assert yaml.safe_load((folder / "fair.yaml").read_text(encoding="utf-8"))["pilot_determined"]["epochs"] == 5
+
+
+def test_write_fair_copy_keeps_the_copy_used_by_existing_records(tmp_path: Path):
+    root = _build_root(tmp_path)
+    folder = root / "lambda_0.1"
+    before = (folder / "fair.yaml").read_bytes()
+    assert write_fair_copy(folder, _fair(0.1)) == "reused"
+    assert (folder / "fair.yaml").read_bytes() == before
+
+
+@pytest.mark.parametrize("changed, key", [(_fair(0.02), "edge_loss_lambda"), (_fair(0.1, epochs=40), "epochs")])
+def test_write_fair_copy_refuses_to_change_the_copy_behind_existing_records(tmp_path: Path, changed, key):
+    root = _build_root(tmp_path)
+    folder = root / "lambda_0.1"
+    before = (folder / "fair.yaml").read_bytes()
+    with pytest.raises(ValueError, match=key):
+        write_fair_copy(folder, changed)
+    assert (folder / "fair.yaml").read_bytes() == before
 
 
 # ---- 종단 간: run_experiment.py가 만든 실제 기록을 select_lambda.py로 읽는다 (로컬 CPU, 합성 데이터) ----

@@ -1,7 +1,7 @@
 """λ 파일럿 실행 기록에서 에지 손실 λ를 규칙대로 고르는 CLI (ADR-0004, Task T4.2).
 
     python scripts/select_lambda.py --root results/pilot/lambda_pilot --seeds 0 1 \
-        --out results/pilot/lambda_pilot/lambda_pilot.json
+        --lambdas 0.01 0.03 0.1 0.3 1.0 --out results/pilot/lambda_pilot/lambda_pilot.json
 
 `--root` 아래에 `baseline/`과 후보마다 하나의 폴더가 있어야 한다(구조는 `engine/lambda_pilot.py` 참고).
 결과는 `configs/fair_comparison.yaml`의 `edge_loss_lambda`를 정하는 근거이고, 이 스크립트가 그 파일을 고치지는 않는다.
@@ -21,12 +21,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--root", type=Path, required=True, help="Folder with baseline/ and one folder per lambda candidate.")
     parser.add_argument("--seeds", type=int, nargs="+", required=True, help="Seeds that every folder must contain.")
     parser.add_argument("--out", type=Path, required=True, help="Output JSON path.")
+    parser.add_argument(
+        "--lambdas", type=float, nargs="+", default=None,
+        help="Expected lambda candidates. If given, candidate folders must match exactly (no leftover folders).",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> dict:
     args = parse_args(argv)
-    baseline, candidates, datasets = load_lambda_pilot(args.root, list(args.seeds))
+    lambdas = list(args.lambdas) if args.lambdas is not None else None
+    baseline, candidates, datasets = load_lambda_pilot(args.root, list(args.seeds), lambdas)
     result = select_lambda(baseline, candidates, datasets=datasets, seeds=list(args.seeds))
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

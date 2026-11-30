@@ -36,6 +36,7 @@ BASELINE_DIR = "baseline"
 BASELINE_CONFIG_ID = "baseline"
 CANDIDATE_CONFIG_ID = "A"
 FAIR_COPY_FILENAME = "fair.yaml"
+FAIR_COPY_HEADER = "# T4.2 λ 파일럿 점검용 사본. 공정 비교 조건이 아니다(확정은 T4.2, configs/fair_comparison.yaml).\n"
 SUMMARY_FILENAME = "summary.csv"
 RULE = (
     "시드별 (A − 같은 시드 베이스라인) PSNR(Y) 차이를 테스트셋 평균한 뒤 시드 평균(Δ)으로 비교한다. "
@@ -171,6 +172,45 @@ def select_lambda(
     }
 
 
+def _differing_keys(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+    keys = []
+    for section in sorted(old.keys() | new.keys()):
+        old_value, new_value = old.get(section), new.get(section)
+        if isinstance(old_value, dict) and isinstance(new_value, dict):
+            keys += [f"{section}.{k}" for k in sorted(old_value.keys() | new_value.keys()) if old_value.get(k) != new_value.get(k)]
+        elif old_value != new_value:
+            keys.append(section)
+    return keys
+
+
+def write_fair_copy(folder: Path, fair: dict[str, Any]) -> str:
+    """`<folder>/fair.yaml`(그 폴더 실행에 쓸 점검용 사본)을 쓴다. 실행 기록이 생긴 뒤에는 바꾸지 않는다.
+
+    실행 기록(`train_log.json`)에는 λ가 남지 않아, 기록이 어떤 λ로 만들어졌는지는 이 사본으로만 알 수 있다.
+    그래서 `<folder>/runs/` 아래에 기록(끝나지 않은 시도 포함)이 있으면 덮어쓰지 않는다.
+    - 사본이 없거나 아직 기록이 없으면 쓰고 `"written"`
+    - 기록이 있고 새 사본이 기존과 같으면 그대로 두고 `"reused"`(기록 재사용 가능)
+    - 기록이 있는데 새 사본이 다르면 `ValueError`(바뀐 키 표시). 다시 실행하려면 그 폴더를 지우거나 설정을 되돌린다.
+    """
+    folder = Path(folder)
+    path = folder / FAIR_COPY_FILENAME
+    runs = folder / "runs"
+    has_records = runs.is_dir() and any(runs.iterdir())
+    if has_records and path.is_file():
+        existing = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if existing == fair:
+            return "reused"
+        raise ValueError(
+            f"{folder.name}에는 기존 사본으로 만든 실행 기록이 있어 사본을 바꿀 수 없습니다(바뀐 키: {', '.join(_differing_keys(existing, fair))}). "
+            f"그 설정으로 다시 실행하려면 {folder.name} 폴더(기록)와 그 체크포인트를 지우고, 아니면 설정을 되돌리세요."
+        )
+    if has_records:
+        raise FileNotFoundError(f"{folder.name}에 실행 기록이 있는데 {FAIR_COPY_FILENAME}이 없어 기록을 만든 설정을 알 수 없습니다.")
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(FAIR_COPY_HEADER + yaml.safe_dump(fair, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return "written"
+
+
 def _read_fair_copy(folder: Path) -> dict[str, Any]:
     path = folder / FAIR_COPY_FILENAME
     if not path.is_file():
@@ -198,7 +238,7 @@ def _check_summary_matches_log(frame: pd.DataFrame, log: dict[str, Any], run_dir
 
 
 def _read_runs(
-    folder: Path, config_id: str, seeds: list[int], patch_pool_id: Any
+    folder: Path, config_id: str, seeds: list[int], patch_pool_id: Any, epochs: Any
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     frames, logs = [], []
     for run_dir in sorted((folder / "runs").glob("*/")):
@@ -220,6 +260,12 @@ def _read_runs(
                 f"실행 {run_dir.name}의 patch_pool_id({log['patch_pool_id']!r})가 "
                 f"{folder.name}/{FAIR_COPY_FILENAME}의 patch_pool_id({patch_pool_id!r})와 다릅니다."
             )
+        # 기록에 남는 학습 조건은 사본과 대조한다(λ는 기록에 남지 않아 write_fair_copy가 사본을 지킨다).
+        for key in ("epochs_total", "epochs_done"):
+            if log.get(key) != epochs:
+                raise ValueError(
+                    f"실행 {run_dir.name}의 {key}({log.get(key)!r})가 {folder.name}/{FAIR_COPY_FILENAME}의 epochs({epochs!r})와 다릅니다."
+                )
         frame = pd.read_csv(summary_path, dtype=_SUMMARY_STRINGS)
         _check_summary_matches_log(frame, log, run_dir)
         frames.append(frame)
@@ -232,14 +278,22 @@ def _read_runs(
     return pd.concat(frames, ignore_index=True), logs
 
 
-def load_lambda_pilot(root: Path, seeds: list[int]) -> tuple[pd.DataFrame, dict[float, pd.DataFrame], list[str]]:
+def load_lambda_pilot(
+    root: Path, seeds: list[int], lambdas: list[float] | None = None
+) -> tuple[pd.DataFrame, dict[float, pd.DataFrame], list[str]]:
     """파일럿 폴더(`<root>/baseline`, `<root>/<후보>`)를 읽고 비교가 공정한지 확인해 `(베이스라인, {λ: 기록}, 테스트셋)`을 돌려준다.
 
-    λ 외의 학습 조건(`pilot_determined`의 나머지, `fixed_rules`), 코드 커밋, 패치 풀이 폴더마다 다르면 `ValueError`.
+    λ 외의 학습 조건(`pilot_determined`의 나머지, `fixed_rules`), 코드 커밋, 패치 풀이 폴더마다 다르거나,
+    기록의 에폭(`epochs_total`·`epochs_done`)이 사본의 `epochs`와 다르면 `ValueError`.
     `baseline` 외의 하위 폴더는 모두 λ 후보로 보며, `fair.yaml`이 없으면 건너뛰지 않고 `FileNotFoundError`.
+    `lambdas`를 주면 후보 폴더의 λ 목록이 정확히 같아야 한다(이번 후보 목록에 없는 이전 폴더가 섞이지 않게).
     """
     root = Path(root)
     _check_unique_nonempty(list(seeds), "시드")
+    expected_lambdas: set[float] | None = None
+    if lambdas is not None:
+        _check_unique_nonempty(list(lambdas), "λ 후보")
+        expected_lambdas = {_check_lambda(value, "λ 후보") for value in lambdas}
     baseline_dir = root / BASELINE_DIR
     candidate_dirs = sorted(p for p in root.iterdir() if p.is_dir() and p.name != BASELINE_DIR)
     if not baseline_dir.is_dir():
@@ -249,7 +303,8 @@ def load_lambda_pilot(root: Path, seeds: list[int]) -> tuple[pd.DataFrame, dict[
 
     base_fair = _read_fair_copy(baseline_dir)
     pool_id = base_fair["pilot_determined"].get("patch_pool_id")
-    baseline, base_logs = _read_runs(baseline_dir, BASELINE_CONFIG_ID, seeds, pool_id)
+    epochs = base_fair["pilot_determined"].get("epochs")
+    baseline, base_logs = _read_runs(baseline_dir, BASELINE_CONFIG_ID, seeds, pool_id, epochs)
     all_logs = list(base_logs)
 
     def conditions_except_lambda(fair: dict[str, Any]) -> dict[str, Any]:
@@ -269,9 +324,15 @@ def load_lambda_pilot(root: Path, seeds: list[int]) -> tuple[pd.DataFrame, dict[
         edge_lambda = _check_lambda(fair["pilot_determined"].get("edge_loss_lambda"), f"{folder.name}의 edge_loss_lambda")
         if edge_lambda in candidates:
             raise ValueError(f"λ={edge_lambda} 후보 폴더가 둘 이상입니다.")
-        frame, logs = _read_runs(folder, CANDIDATE_CONFIG_ID, seeds, pool_id)
+        frame, logs = _read_runs(folder, CANDIDATE_CONFIG_ID, seeds, pool_id, epochs)
         candidates[edge_lambda] = frame
         all_logs += logs
+
+    if expected_lambdas is not None and set(candidates) != expected_lambdas:
+        raise ValueError(
+            f"{root}의 λ 후보 폴더 {sorted(candidates)}가 요청한 λ 후보 {sorted(expected_lambdas)}와 다릅니다 "
+            f"(없는 후보: {sorted(expected_lambdas - set(candidates))}, 목록 밖 폴더: {sorted(set(candidates) - expected_lambdas)})."
+        )
 
     for key in ("commit", "patch_pool_id"):
         values = sorted({str(log.get(key)) for log in all_logs})
