@@ -30,7 +30,7 @@ pilot_determined:
   patch_pool_size: 10000     # 위 풀의 num_patches (patch_pool/metadata.json)
   patch_size_hr: 96          # T4.1 측정 조건 (results/pilot/epoch_pilot/epoch_estimate.json timing_settings)
   patches_per_epoch: 10000   # T4.1 측정 조건 (같은 파일)
-  epochs: 308                # ADR-0001 역산: floor(30분 / 가장 무거운 구성 ABC의 에폭당 학습 초), 여유 없이 그대로 (epoch_estimate.json)
+  epochs: 250                # PR #23 합의 유지. ADR-0001 역산값 308(epoch_estimate.json)은 ABC 학습 시간만 약 29.95분이라 준비·평가와 에폭당 시간 흔들림(약 15%) 여유가 부족해 줄임(250에폭이면 ABC 예상 학습 약 24.3분)
   batch_size: 16             # T4.1 측정 조건 (같은 파일)
   learning_rate: 0.001       # 진단 파일럿 베이스라인 설정 (results/pilot/pilot_train_settings.json)
   optimizer: adam            # 같은 파일. 코드가 받는 값도 adam뿐
