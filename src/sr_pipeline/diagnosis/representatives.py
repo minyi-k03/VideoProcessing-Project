@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 RULE = (
@@ -32,8 +33,24 @@ def load_per_image_psnr(path: Path) -> pd.DataFrame:
     return frame[list(REQUIRED_COLUMNS)]
 
 
+def _is_valid_psnr_y(value: object) -> bool:
+    """수이고 NaN·-inf가 아니어야 한다. +inf는 SR 영상이 HR 영상과 같을 때 평가가 기록하는 값이라 허용한다."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, float, np.integer, np.floating)):
+        return False
+    return not math.isnan(value) and value != -math.inf
+
+
 def select_representative_images(per_image: pd.DataFrame, datasets: list[str]) -> dict[str, dict[str, str]]:
     """`datasets` 각각의 대표 영상 `{median, worst}` image_id를 규칙(`RULE`)대로 돌려준다."""
+    if not datasets:
+        raise ValueError("테스트셋 목록이 비어 있습니다.")
+    if len(set(datasets)) != len(datasets):
+        raise ValueError(f"테스트셋 목록에 중복이 있습니다: {list(datasets)}")
+    bad_ids = [value for value in per_image["image_id"] if pd.isna(value) or not str(value).strip()]
+    if bad_ids:
+        raise ValueError(f"image_id가 비었거나 결측인 영상이 있습니다: {bad_ids}")
+    # 정수로 들어와도 문자열로 바꾼 뒤 중복 확인·동률 정렬을 한다(규칙의 "image_id 순"은 문자열 순이다).
+    per_image = per_image.assign(image_id=per_image["image_id"].astype(str))
     duplicated = per_image.duplicated(["dataset", "image_id"], keep=False)
     if duplicated.any():
         ids = sorted({f"{row.dataset}/{row.image_id}" for row in per_image[duplicated].itertuples()})
@@ -44,8 +61,8 @@ def select_representative_images(per_image: pd.DataFrame, datasets: list[str]) -
         rows = per_image[per_image["dataset"] == dataset]
         if rows.empty:
             raise ValueError(f"테스트셋 {dataset}의 영상이 없습니다.")
-        if any(not isinstance(v, (int, float)) or math.isnan(v) for v in rows["psnr_y"]):
-            raise ValueError(f"테스트셋 {dataset}에 PSNR(Y)가 숫자가 아닌 영상이 있습니다.")
-        ordered = rows.sort_values(["psnr_y", "image_id"], kind="stable")["image_id"].astype(str).tolist()
+        if not all(_is_valid_psnr_y(value) for value in rows["psnr_y"]):
+            raise ValueError(f"테스트셋 {dataset}에 PSNR(Y)가 수가 아니거나 NaN·-inf인 영상이 있습니다.")
+        ordered = rows.sort_values(["psnr_y", "image_id"], kind="stable")["image_id"].tolist()
         selected[dataset] = {"median": ordered[(len(ordered) - 1) // 2], "worst": ordered[0]}
     return selected

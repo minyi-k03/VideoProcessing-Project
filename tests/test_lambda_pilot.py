@@ -1,14 +1,16 @@
 """λ 파일럿 선택 규칙(T4.2, ADR-0004) 바깥 동작 테스트.
 
-합성 요약 기록만 쓴다. 여기 쓰인 PSNR 값·λ 후보·시드는 테스트용 합성 값이며 공정 비교 조건이 아니다.
+합성 요약 기록만 쓴다. 여기 쓰인 PSNR(Y)·에지 PSNR 값, λ 후보, 시드는 테스트용 합성 값이며 공정 비교 조건이 아니다.
 
 규칙: 시드별로 (A − 같은 시드 베이스라인)의 PSNR(Y) 차이를 테스트셋 평균한 뒤 시드 평균(Δ)으로 후보를 비교한다.
-최고 Δ와의 차이가 최고 후보의 시드 간 편차(최대−최소) 이내인 후보 중 가장 작은 λ를 고른다.
+Δ가 0보다 크고 최고 Δ와의 차이가 최고 후보의 시드 간 편차(최대−최소) 이내인 후보 중 가장 작은 λ를 고른다.
+최고 Δ가 같은 후보가 여럿이면 시드 간 편차가 가장 작은 후보를 최고 후보로 본다.
 모든 후보의 Δ가 0 이하면 고르지 않는다(사람에게 보고).
 """
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 from pathlib import Path
@@ -18,6 +20,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from experiment_helpers import args_for
 from sr_pipeline.engine.lambda_pilot import select_lambda
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -124,6 +127,47 @@ def test_requires_at_least_one_candidate():
         _select(_rows(_flat(30.0)), {})
 
 
+def test_equal_best_delta_uses_the_candidate_with_smaller_seed_spread_as_best():
+    baseline = _rows(_flat(30.0))
+    # λ=0.1과 λ=0.3이 최고 Δ 0.375로 같다. 편차가 작은 0.3(편차 0)을 최고 후보로 보면 임계는 0.375 → λ=0.01(Δ 0.25)은 적격이 아니다.
+    noisy = _rows({(0, "S"): 30.5, (0, "T"): 30.5, (1, "S"): 30.25, (1, "T"): 30.25})
+    steady = _rows(_flat(30.375))
+    result = _select(baseline, {0.01: _rows(_flat(30.25)), 0.1: noisy, 0.3: steady})
+    assert result["candidates"]["0.01"]["eligible"] is False
+    assert result["selected_lambda"] == 0.1
+    assert "편차가 가장 작은" in result["rule"]
+
+
+@pytest.mark.parametrize(
+    "datasets, seeds, message",
+    [(DATASETS, [0, 0, 1], "시드"), (DATASETS, [], "시드"), (["S", "S", "T"], SEEDS, "테스트셋"), ([], SEEDS, "테스트셋")],
+)
+def test_empty_or_duplicated_seeds_or_datasets_are_rejected(datasets, seeds, message):
+    with pytest.raises(ValueError, match=message):
+        select_lambda(_rows(_flat(30.0)), {0.1: _rows(_flat(30.3))}, datasets=datasets, seeds=seeds)
+
+
+@pytest.mark.parametrize("edge_lambda", [0.0, -0.1, float("nan"), float("inf"), True])
+def test_lambda_must_be_a_finite_positive_number(edge_lambda):
+    with pytest.raises(ValueError, match="λ"):
+        _select(_rows(_flat(30.0)), {edge_lambda: _rows(_flat(30.3))})
+
+
+@pytest.mark.parametrize("bad_value", [True, "30.5"])
+def test_non_numeric_metric_values_are_rejected(bad_value):
+    candidate = _rows(_flat(30.3)).astype({"psnr_y": object})
+    candidate.loc[0, "psnr_y"] = bad_value
+    with pytest.raises(ValueError, match="PSNR"):
+        _select(_rows(_flat(30.0)), {0.1: candidate})
+
+
+def test_limitations_state_the_actual_number_of_seeds():
+    seeds = [0, 1, 2]
+    baseline = _rows(_flat(30.0, seeds))
+    result = select_lambda(baseline, {0.1: _rows(_flat(30.3, seeds))}, datasets=DATASETS, seeds=seeds)
+    assert any("3개" in item for item in result["limitations"])
+
+
 # ---- CLI: 폴더 구조에서 읽기 ----
 
 
@@ -135,7 +179,7 @@ def _load_cli() -> ModuleType:
 
 
 def _fair(edge_lambda: float, **overrides) -> dict:
-    pilot = {"epochs": 3, "batch_size": 4, "learning_rate": 0.001, "edge_loss_lambda": edge_lambda}
+    pilot = {"patch_pool_id": "pool_x", "epochs": 3, "batch_size": 4, "learning_rate": 0.001, "edge_loss_lambda": edge_lambda}
     pilot.update(overrides)
     return {"fixed_rules": {"datasets": DATASETS, "seeds": [0, 1, 2]}, "pilot_determined": pilot}
 
@@ -149,10 +193,27 @@ def _write_candidate(
     for seed in SEEDS:
         run = folder / "runs" / f"c0-{config_id}-s{seed}"
         run.mkdir()
-        _rows({(seed, d): psnr for d in DATASETS}).assign(config_id=config_id).to_csv(run / "summary.csv", index=False)
-        log = {"run_id": run.name, "commit": "c0", "config_id": config_id, "seed": seed, "patch_pool_id": "pool_x",
-               "status": status, "epochs_done": 3, "epochs_total": 3}
+        meta = {"run_id": run.name, "commit": "c0", "config_id": config_id, "patch_pool_id": "pool_x", "status": status}
+        _rows({(seed, d): psnr for d in DATASETS}).assign(**meta).to_csv(run / "summary.csv", index=False)
+        log = {**meta, "seed": seed, "epochs_done": 3, "epochs_total": 3}
         (run / "train_log.json").write_text(json.dumps(log), encoding="utf-8")
+
+
+def _edit_summary(run: Path, **columns) -> None:
+    summary = pd.read_csv(run / "summary.csv", dtype=str)
+    for key, value in columns.items():
+        summary[key] = value
+    summary.to_csv(run / "summary.csv", index=False)
+
+
+def _edit_log(run: Path, **fields) -> None:
+    log = json.loads((run / "train_log.json").read_text(encoding="utf-8"))
+    log.update(fields)
+    (run / "train_log.json").write_text(json.dumps(log), encoding="utf-8")
+
+
+def _main(root: Path, tmp_path: Path) -> dict:
+    return _load_cli().main(["--root", str(root), "--seeds", "0", "1", "--out", str(tmp_path / "o.json")])
 
 
 def _build_root(tmp_path: Path, **candidate_overrides) -> Path:
@@ -202,3 +263,89 @@ def _unfinished_root(tmp_path: Path) -> Path:
         data["status"] = "incomplete"
         log.write_text(json.dumps(data), encoding="utf-8")
     return root
+
+
+def _swap_summary_seeds(root: Path) -> None:
+    runs = root / "lambda_0.1" / "runs"
+    _edit_summary(runs / "c0-A-s0", seed="1")
+    _edit_summary(runs / "c0-A-s1", seed="0")
+
+
+@pytest.mark.parametrize(
+    "corrupt, message",
+    [
+        (lambda root: _edit_summary(root / "lambda_0.1" / "runs" / "c0-A-s0", config_id="WRONG_CFG"), "config_id"),
+        (lambda root: _edit_summary(root / "lambda_0.1" / "runs" / "c0-A-s0", status="incomplete"), "complete"),
+        (_swap_summary_seeds, "seed"),
+        (lambda root: _edit_summary(root / "lambda_0.1" / "runs" / "c0-A-s0", commit="c1"), "commit"),
+        (lambda root: _edit_summary(root / "lambda_0.1" / "runs" / "c0-A-s0", patch_pool_id="pool_y"), "patch_pool_id"),
+    ],
+)
+def test_cli_rejects_summary_that_disagrees_with_its_train_log(tmp_path: Path, corrupt, message):
+    root = _build_root(tmp_path)
+    corrupt(root)
+    with pytest.raises(ValueError, match=message):
+        _main(root, tmp_path)
+
+
+@pytest.mark.parametrize("key, value", [("commit", None), ("commit", ""), ("patch_pool_id", None), ("patch_pool_id", " ")])
+def test_cli_rejects_runs_without_commit_or_patch_pool(tmp_path: Path, key, value):
+    root = _build_root(tmp_path)
+    for run in sorted((root).glob("*/runs/*")):
+        _edit_log(run, **{key: value})
+        _edit_summary(run, **{key: value})
+    with pytest.raises(ValueError, match=key):
+        _main(root, tmp_path)
+
+
+def test_cli_rejects_runs_on_a_patch_pool_other_than_the_fair_copy(tmp_path: Path):
+    root = _build_root(tmp_path)
+    for folder in sorted(root.iterdir()):
+        fair = yaml.safe_load((folder / "fair.yaml").read_text(encoding="utf-8"))
+        fair["pilot_determined"]["patch_pool_id"] = "pool_other"
+        (folder / "fair.yaml").write_text(yaml.safe_dump(fair), encoding="utf-8")
+    with pytest.raises(ValueError, match="patch_pool_id"):
+        _main(root, tmp_path)
+
+
+def test_cli_fails_on_candidate_folder_without_fair_copy(tmp_path: Path):
+    root = _build_root(tmp_path)
+    (root / "lambda_0.1" / "fair.yaml").unlink()
+    with pytest.raises(FileNotFoundError, match="fair.yaml"):
+        _main(root, tmp_path)
+
+
+def test_cli_rejects_infinite_lambda_in_fair_copy(tmp_path: Path):
+    root = _build_root(tmp_path)
+    (root / "lambda_0.1" / "fair.yaml").write_text(yaml.safe_dump(_fair(float("inf"))), encoding="utf-8")
+    with pytest.raises(ValueError, match="edge_loss_lambda"):
+        _main(root, tmp_path)
+
+
+# ---- 종단 간: run_experiment.py가 만든 실제 기록을 select_lambda.py로 읽는다 (로컬 CPU, 합성 데이터) ----
+
+
+@pytest.mark.usefixtures("restore_global_random_state")
+def test_select_lambda_reads_records_written_by_run_experiment(cli, prepared_data, fair_path, tmp_path):
+    """노트북 셀 3~5와 같은 흐름: 폴더마다 점검용 사본을 두고 run_experiment로 실행한 뒤 고른다."""
+    base_fair = yaml.safe_load(fair_path.read_text(encoding="utf-8"))
+    root = tmp_path / "lambda_pilot"
+    for name, config_id, edge_lambda in (("baseline", "baseline", 0.0), ("lambda_0.1", "A", 0.1)):
+        folder = root / name
+        folder.mkdir(parents=True)
+        fair = copy.deepcopy(base_fair)
+        fair["pilot_determined"]["edge_loss_lambda"] = edge_lambda
+        (folder / "fair.yaml").write_text(yaml.safe_dump(fair, allow_unicode=True), encoding="utf-8")
+        for seed in SEEDS:
+            # 구성 A의 run_id는 λ와 무관하므로 폴더마다 기록·체크포인트 위치를 나눈다(노트북과 같다).
+            argv = args_for(tmp_path, folder / "fair.yaml", config=config_id, seed=seed, data_dir=prepared_data,
+                            output_dir=folder / "runs", checkpoint_dir=tmp_path / "ckpt" / name)
+            cli.main(argv)
+        assert len(list((folder / "runs").iterdir())) == len(SEEDS)
+
+    result = _main(root, tmp_path)
+
+    assert list(result["candidates"]) == ["0.1"]
+    assert result["datasets"] == list(base_fair["fixed_rules"]["datasets"])
+    assert result["seeds"] == SEEDS
+    assert set(result["candidates"]["0.1"]["delta_psnr_y_by_seed"]) == {"0", "1"}

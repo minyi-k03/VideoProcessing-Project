@@ -6,8 +6,12 @@
 선택 규칙(결과를 보기 전에 고정):
 1. 시드별로 (A − 같은 시드의 베이스라인) PSNR(Y) 차이를 테스트셋 평균(테스트셋마다 같은 비중)한 뒤, 시드 평균을 Δ로 한다.
 2. Δ가 가장 큰 후보를 찾는다. 모든 후보의 Δ가 0 이하면 고르지 않는다(사람이 ADR-0004의 후속 검토를 한다).
+   최고 Δ가 같은 후보가 여럿이면 시드 간 편차가 가장 작은 후보(그래도 같으면 작은 λ)를 최고 후보로 본다(구간을 보수적으로 좁게).
 3. Δ가 0보다 크고 최고 Δ와의 차이가 최고 후보의 시드 간 편차(시드별 Δ의 최대−최소) 이내인 후보를 "적격 후보"(최고와 구별되지 않는 후보)로 보고, 그중 가장 작은 λ를 고른다.
    (에지 손실이 강하면 에지가 과장되어 PSNR(Y)이 떨어질 수 있다는 ADR-0004의 지침: λ는 작게.)
+
+`summary.csv`의 메타 열(run_id·commit·config_id·seed·patch_pool_id·status)은 같은 폴더 `train_log.json`과 일치해야 하고,
+실행의 patch_pool_id는 그 폴더 `fair.yaml`의 값과 같아야 한다. 다른 실행의 기록이 섞이면 Δ가 틀리기 때문이다.
 
 폴더 구조 (`load_lambda_pilot`): `<root>/baseline/`과 후보마다 하나의 `<root>/<이름>/`이 있고,
 각각 `fair.yaml`(그 실행에 쓴 점검용 공정 비교 조건 사본)과 `runs/<run_id>/{summary.csv,train_log.json}`을 가진다.
@@ -22,6 +26,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import yaml
 
@@ -31,19 +36,50 @@ BASELINE_DIR = "baseline"
 BASELINE_CONFIG_ID = "baseline"
 CANDIDATE_CONFIG_ID = "A"
 FAIR_COPY_FILENAME = "fair.yaml"
+SUMMARY_FILENAME = "summary.csv"
 RULE = (
     "시드별 (A − 같은 시드 베이스라인) PSNR(Y) 차이를 테스트셋 평균한 뒤 시드 평균(Δ)으로 비교한다. "
     "Δ가 0보다 크고 최고 Δ와의 차이가 최고 후보의 시드 간 편차(최대−최소) 이내인 후보(적격 후보) 중 가장 작은 λ를 고른다. "
+    "최고 Δ가 같은 후보가 여럿이면 시드 간 편차가 가장 작은 후보(그래도 같으면 작은 λ)를 최고 후보로 본다. "
     "모든 후보의 Δ가 0 이하면 고르지 않는다."
 )
-LIMITATIONS = [
+_FIXED_LIMITATIONS = (
     "평가가 테스트셋(Set5·Set14·BSD100·Urban100)의 PSNR(Y)이다. 학습 중 DIV2K 검증셋 평가 경로가 저장소에 없어 검증셋으로 고르지 못했다.",
     "λ는 구성 A(RGB 손실)에서 정했고 AB(정규화 Y 손실)에도 같은 값을 쓴다. Y 맥락에서 최적인지는 확인하지 않았다.",
     "짧은 파일럿 에폭에서 고른 값이라 본 실행 에폭에서 최적이라는 보장은 없다.",
-    "시드가 적어(2개) 시드 간 편차(최대−최소)가 불안정하다. 편차가 우연히 작으면 가장 작은 λ를 고르는 구간이 좁아지고, 크면 넓어진다.",
-]
+)
 _COLUMNS = ("seed", "dataset", "psnr_y", "edge_psnr")
+_METRIC_COLUMNS = ("psnr_y", "edge_psnr")
+# summary.csv에 있으면 train_log.json과 같아야 하는 메타 열(SPEC "실행 기록 형식"의 식별자)
+_SUMMARY_META = ("run_id", "commit", "config_id", "seed", "patch_pool_id")
+_SUMMARY_STRINGS = {key: str for key in ("run_id", "commit", "config_id", "patch_pool_id", "status", "dataset")}
 _EPS = 1e-12
+
+
+def limitations(n_seeds: int) -> list[str]:
+    """결과 JSON에 남길 한계. 시드 간 편차 항목은 실제 시드 수로 쓴다."""
+    return [
+        *_FIXED_LIMITATIONS,
+        f"시드가 {n_seeds}개뿐이라 시드 간 편차(최대−최소)가 불안정하다. "
+        "편차가 우연히 작으면 가장 작은 λ를 고르는 구간이 좁아지고, 크면 넓어진다.",
+    ]
+
+
+def _is_real_number(value: Any) -> bool:
+    return not isinstance(value, (bool, np.bool_)) and isinstance(value, (int, float, np.integer, np.floating))
+
+
+def _check_lambda(value: Any, where: str) -> float:
+    if not _is_real_number(value) or not math.isfinite(value) or not value > 0:
+        raise ValueError(f"{where}({value!r})가 0보다 큰 유한한 수가 아닙니다.")
+    return float(value)
+
+
+def _check_unique_nonempty(values: list[Any], name: str) -> None:
+    if not values:
+        raise ValueError(f"{name} 목록이 비어 있습니다.")
+    if len(set(values)) != len(values):
+        raise ValueError(f"{name} 목록에 중복이 있습니다: {list(values)}")
 
 
 def _check_frame(frame: pd.DataFrame, label: str, datasets: list[str], seeds: list[int]) -> pd.DataFrame:
@@ -51,9 +87,12 @@ def _check_frame(frame: pd.DataFrame, label: str, datasets: list[str], seeds: li
     if missing_columns:
         raise ValueError(f"{label}에 필요한 열이 없습니다: {', '.join(missing_columns)}")
     frame = frame[list(_COLUMNS)]
-    for column in ("psnr_y", "edge_psnr"):
-        if any(not math.isfinite(float(value)) for value in frame[column]):
-            raise ValueError(f"{label}의 {column}(PSNR)에 유한하지 않은 값이 있습니다.")
+    for column in _METRIC_COLUMNS:
+        for value in frame[column]:
+            if not _is_real_number(value):
+                raise ValueError(f"{label}의 {column}(PSNR)에 수가 아닌 값({value!r})이 있습니다.")
+            if not math.isfinite(value):
+                raise ValueError(f"{label}의 {column}(PSNR)에 유한하지 않은 값이 있습니다.")
     if frame.duplicated(["seed", "dataset"]).any():
         raise ValueError(f"{label}에 같은 (seed, dataset) 기록이 중복입니다.")
     expected = set(itertools.product(seeds, datasets))
@@ -82,6 +121,10 @@ def select_lambda(
     """규칙(`RULE`)대로 λ 후보를 비교해 선택 결과와 후보별 표를 돌려준다. 고를 수 없으면 `selected_lambda`가 `None`이다."""
     if not candidates:
         raise ValueError("λ 후보가 없습니다.")
+    _check_unique_nonempty(list(seeds), "시드")
+    _check_unique_nonempty(list(datasets), "테스트셋")
+    for edge_lambda in candidates:
+        _check_lambda(edge_lambda, "λ 후보")
     base = _check_frame(baseline, "베이스라인 기록", datasets, seeds)
 
     table: dict[float, dict[str, Any]] = {}
@@ -97,7 +140,10 @@ def select_lambda(
             "eligible": False,
         }
 
-    best_lambda = max(sorted(table), key=lambda value: (table[value]["delta_psnr_y"], -value))
+    # 최고 Δ가 같으면 시드 간 편차가 작은 후보, 그래도 같으면 작은 λ를 최고 후보로 본다(RULE).
+    best_lambda = max(
+        sorted(table), key=lambda value: (table[value]["delta_psnr_y"], -table[value]["seed_spread"], -value)
+    )
     best = table[best_lambda]
     selected: float | None
     if best["delta_psnr_y"] <= 0:
@@ -116,7 +162,7 @@ def select_lambda(
 
     return {
         "rule": RULE,
-        "limitations": LIMITATIONS,
+        "limitations": limitations(len(seeds)),
         "datasets": list(datasets),
         "seeds": list(seeds),
         "selected_lambda": selected,
@@ -135,19 +181,47 @@ def _read_fair_copy(folder: Path) -> dict[str, Any]:
     return data
 
 
-def _read_runs(folder: Path, config_id: str, seeds: list[int]) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+def _check_summary_matches_log(frame: pd.DataFrame, log: dict[str, Any], run_dir: Path) -> None:
+    """summary.csv에 메타 열이 있으면 같은 폴더 train_log.json과 같아야 한다(다른 실행 기록이 섞이지 않게)."""
+    for key in _SUMMARY_META:
+        if key not in frame.columns:
+            continue
+        found = sorted({str(value) for value in frame[key]})
+        if found != [str(log.get(key))]:
+            raise ValueError(
+                f"실행 {run_dir.name}의 {SUMMARY_FILENAME} {key}({found})가 {TRAIN_LOG_FILENAME}({log.get(key)!r})와 다릅니다."
+            )
+    if "status" in frame.columns:
+        found = sorted({str(value) for value in frame["status"]})
+        if found != [COMPLETE]:
+            raise ValueError(f"실행 {run_dir.name}의 {SUMMARY_FILENAME} status({found})가 complete가 아닙니다.")
+
+
+def _read_runs(
+    folder: Path, config_id: str, seeds: list[int], patch_pool_id: Any
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     frames, logs = [], []
     for run_dir in sorted((folder / "runs").glob("*/")):
         log_path = run_dir / TRAIN_LOG_FILENAME
-        summary_path = run_dir / "summary.csv"
+        summary_path = run_dir / SUMMARY_FILENAME
         if not log_path.is_file() or not summary_path.is_file():
-            raise FileNotFoundError(f"{run_dir}에 {TRAIN_LOG_FILENAME}과 summary.csv가 모두 있어야 합니다.")
+            raise FileNotFoundError(f"{run_dir}에 {TRAIN_LOG_FILENAME}과 {SUMMARY_FILENAME}가 모두 있어야 합니다.")
         log = json.loads(log_path.read_text(encoding="utf-8"))
         if log.get("status") != COMPLETE:
             raise ValueError(f"실행 {run_dir.name}이(가) complete가 아닙니다(status={log.get('status')!r}).")
         if log.get("config_id") != config_id:
             raise ValueError(f"{folder.name}에는 구성 {config_id} 실행만 있어야 합니다: {run_dir.name}의 구성은 {log.get('config_id')!r}")
-        frame = pd.read_csv(summary_path, dtype={"dataset": str})
+        for key in ("commit", "patch_pool_id"):
+            value = log.get(key)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"실행 {run_dir.name}의 {TRAIN_LOG_FILENAME}에 {key}가 없습니다({value!r}).")
+        if log["patch_pool_id"] != patch_pool_id:
+            raise ValueError(
+                f"실행 {run_dir.name}의 patch_pool_id({log['patch_pool_id']!r})가 "
+                f"{folder.name}/{FAIR_COPY_FILENAME}의 patch_pool_id({patch_pool_id!r})와 다릅니다."
+            )
+        frame = pd.read_csv(summary_path, dtype=_SUMMARY_STRINGS)
+        _check_summary_matches_log(frame, log, run_dir)
         frames.append(frame)
         logs.append(log)
     if not frames:
@@ -162,17 +236,20 @@ def load_lambda_pilot(root: Path, seeds: list[int]) -> tuple[pd.DataFrame, dict[
     """파일럿 폴더(`<root>/baseline`, `<root>/<후보>`)를 읽고 비교가 공정한지 확인해 `(베이스라인, {λ: 기록}, 테스트셋)`을 돌려준다.
 
     λ 외의 학습 조건(`pilot_determined`의 나머지, `fixed_rules`), 코드 커밋, 패치 풀이 폴더마다 다르면 `ValueError`.
+    `baseline` 외의 하위 폴더는 모두 λ 후보로 보며, `fair.yaml`이 없으면 건너뛰지 않고 `FileNotFoundError`.
     """
     root = Path(root)
+    _check_unique_nonempty(list(seeds), "시드")
     baseline_dir = root / BASELINE_DIR
-    candidate_dirs = sorted(p for p in root.iterdir() if p.is_dir() and p.name != BASELINE_DIR and (p / FAIR_COPY_FILENAME).is_file())
+    candidate_dirs = sorted(p for p in root.iterdir() if p.is_dir() and p.name != BASELINE_DIR)
     if not baseline_dir.is_dir():
         raise FileNotFoundError(f"{baseline_dir}가 없습니다.")
     if not candidate_dirs:
-        raise ValueError(f"{root} 아래에 λ 후보 폴더(fair.yaml을 가진 폴더)가 없습니다.")
+        raise ValueError(f"{root} 아래에 λ 후보 폴더가 없습니다.")
 
     base_fair = _read_fair_copy(baseline_dir)
-    baseline, base_logs = _read_runs(baseline_dir, BASELINE_CONFIG_ID, seeds)
+    pool_id = base_fair["pilot_determined"].get("patch_pool_id")
+    baseline, base_logs = _read_runs(baseline_dir, BASELINE_CONFIG_ID, seeds, pool_id)
     all_logs = list(base_logs)
 
     def conditions_except_lambda(fair: dict[str, Any]) -> dict[str, Any]:
@@ -189,13 +266,11 @@ def load_lambda_pilot(root: Path, seeds: list[int]) -> tuple[pd.DataFrame, dict[
             if base_conditions["fixed_rules"] != candidate_conditions["fixed_rules"]:
                 differing.append("fixed_rules")
             raise ValueError(f"{folder.name}의 학습 조건이 베이스라인과 λ 외에도 다릅니다: {', '.join(differing)}")
-        edge_lambda = fair["pilot_determined"]["edge_loss_lambda"]
-        if isinstance(edge_lambda, bool) or not isinstance(edge_lambda, (int, float)) or not edge_lambda > 0:
-            raise ValueError(f"{folder.name}의 edge_loss_lambda({edge_lambda!r})가 0보다 큰 수가 아닙니다.")
-        if float(edge_lambda) in candidates:
+        edge_lambda = _check_lambda(fair["pilot_determined"].get("edge_loss_lambda"), f"{folder.name}의 edge_loss_lambda")
+        if edge_lambda in candidates:
             raise ValueError(f"λ={edge_lambda} 후보 폴더가 둘 이상입니다.")
-        frame, logs = _read_runs(folder, CANDIDATE_CONFIG_ID, seeds)
-        candidates[float(edge_lambda)] = frame
+        frame, logs = _read_runs(folder, CANDIDATE_CONFIG_ID, seeds, pool_id)
+        candidates[edge_lambda] = frame
         all_logs += logs
 
     for key in ("commit", "patch_pool_id"):
