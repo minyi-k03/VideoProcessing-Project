@@ -24,22 +24,22 @@ infer_benchmark:
   warmup_runs: 10
   repeat_runs: 100
 
-# 파일럿(11/18~19) 이후 첫 본 실행 전에 1회 고정할 값
+# 파일럿 실행 후 첫 본 실행 전에 1회 고정한 값 (Task T4.2, 2026-11-30). 근거는 각 키의 주석과 docs/03-plan.md.
 pilot_determined:
-  patch_pool_id: null        # 패치 풀 생성 시 확정 (예: div2k_x4_p48_nXXXX_s42)
-  patch_pool_size: null
-  patch_size_hr: null
-  patches_per_epoch: null
-  epochs: null
-  batch_size: null
-  learning_rate: null
-  optimizer: null
-  scheduler: null
-  augmentation: null
-  edge_loss_lambda: null     # +A 계열 공통 λ
-  edge_top_q: null           # 에지 PSNR 상위 비율 q (%)
-  representative_images:     # 파일럿 베이스라인 PSNR(Y) 중앙값 / 최하위 영상으로 고정
-    Set5: {median: null, worst: null}
-    Set14: {median: null, worst: null}
-    BSD100: {median: null, worst: null}
-    Urban100: {median: null, worst: null}
+  patch_pool_id: div2k_x4_p96_n10000_s42_e8bc539e  # T1.5 파일럿 풀 유지. 샘플러가 에폭당 패치 수만큼 뽑아 에폭당 시간은 풀 크기와 무관
+  patch_pool_size: 10000     # 위 풀의 num_patches (patch_pool/metadata.json)
+  patch_size_hr: 96          # T4.1 측정 조건 (results/pilot/epoch_pilot/epoch_estimate.json timing_settings)
+  patches_per_epoch: 10000   # T4.1 측정 조건 (같은 파일)
+  epochs: 308                # ADR-0001 역산: floor(30분 / 가장 무거운 구성 ABC의 에폭당 학습 초), 여유 없이 그대로 (epoch_estimate.json)
+  batch_size: 16             # T4.1 측정 조건 (같은 파일)
+  learning_rate: 0.001       # 진단 파일럿 베이스라인 설정 (results/pilot/pilot_train_settings.json)
+  optimizer: adam            # 같은 파일. 코드가 받는 값도 adam뿐
+  scheduler: none            # 같은 파일. 코드가 받는 값도 none뿐
+  augmentation: rot90x4_hflip  # 같은 파일
+  edge_loss_lambda: 0.03     # +A 계열 공통 λ. λ 파일럿의 사전 고정 규칙 결과 (results/pilot/lambda_pilot/lambda_pilot.json, 한계 포함)
+  edge_top_q: 20             # 에지 PSNR 상위 비율 q (%). 진단 파일럿과 같은 값 (results/pilot/diagnosis_settings.json)
+  representative_images:     # 파일럿 베이스라인 PSNR(Y) 중앙값 / 최하위 영상 (results/pilot/representative_images.json)
+    Set5: {median: bird, worst: butterfly}
+    Set14: {median: coastguard, worst: comic}
+    BSD100: {median: "271035", worst: "167083"}  # id가 숫자처럼 보여도 문자열이어야 한다
+    Urban100: {median: img_031, worst: img_011}

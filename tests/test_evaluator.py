@@ -83,8 +83,11 @@ def fair(*, representative: dict | None = None, **pilot: Any) -> dict[str, Any]:
     config = yaml.safe_load((REPO_ROOT / "configs" / "fair_comparison.yaml").read_text(encoding="utf-8"))
     config["pilot_determined"]["edge_top_q"] = 10
     config["pilot_determined"].update(pilot)
-    if representative is not None:
-        config["pilot_determined"]["representative_images"] = representative
+    # 대표 영상은 합성 테스트셋(img0, img1)에 맞춰 테스트 안에서 정한다. 기본은 저장하지 않음(null)이며,
+    # 실제 파일의 확정 id(T4.2)는 합성 테스트셋에 없으므로 쓰지 않는다.
+    if representative is None:
+        representative = {name: {"median": None, "worst": None} for name in DATASETS}
+    config["pilot_determined"]["representative_images"] = representative
     config["infer_benchmark"].update(lr_height=12, lr_width=16, sr_height=48, sr_width=64, warmup_runs=1, repeat_runs=2)
     return copy.deepcopy(config)
 

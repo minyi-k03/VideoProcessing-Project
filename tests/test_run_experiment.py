@@ -14,6 +14,7 @@ from typing import Any
 
 import pandas as pd
 import pytest
+import yaml
 
 from experiment_helpers import DATASETS, POOL_ID, REPO_ROOT, args_for, git, only_run_dir
 from sr_pipeline.data.prepare import pack_archive
@@ -93,8 +94,15 @@ def test_same_run_is_not_overwritten(cli: ModuleType, tmp_path: Path, fair_path:
 def test_undetermined_fair_comparison_is_rejected_before_touching_data_or_outputs(
     cli: ModuleType, tmp_path: Path, archive: Path
 ) -> None:
-    """실제 `configs/fair_comparison.yaml`은 T4.2 전이라 `null`이 남아 있다: 해제·학습 전에 멈춘다."""
-    argv = args_for(tmp_path, REPO_ROOT / "configs" / "fair_comparison.yaml", archive=archive)
+    """`pilot_determined`에 `null`이 남은 조건(T4.2 확정 전 상태)은 해제·학습 전에 멈춘다.
+
+    실제 파일은 T4.2에서 확정되므로, 확정 전 상태를 테스트 안에서 만든다(실제 파일에서 `epochs`만 `null`).
+    """
+    undetermined = yaml.safe_load((REPO_ROOT / "configs" / "fair_comparison.yaml").read_text(encoding="utf-8"))
+    undetermined["pilot_determined"]["epochs"] = None
+    undetermined_path = tmp_path / "undetermined_fair.yaml"
+    undetermined_path.write_text(yaml.safe_dump(undetermined, allow_unicode=True), encoding="utf-8")
+    argv = args_for(tmp_path, undetermined_path, archive=archive)
 
     with pytest.raises(ValueError, match="null"):
         cli.main(argv)
