@@ -64,8 +64,8 @@ _FIXED_LIMITATIONS = (
     "짧은 파일럿 에폭에서 고른 값이라 본 실행 에폭에서 최적이라는 보장은 없다.",
 )
 _COLUMNS = ("seed", "dataset", "psnr_y", "edge_psnr")
-_METRIC_COLUMNS = ("psnr_y", "edge_psnr")
-# summary.csv에 있으면 train_log.json과 같아야 하는 메타 열(SPEC "실행 기록 형식"의 식별자)
+_METRIC_COLUMNS = {"psnr_y": "PSNR(Y)", "edge_psnr": "에지 PSNR"}
+# summary.csv에 있어야 하고 train_log.json과 같아야 하는 메타 열(SPEC "실행 기록 형식"의 식별자)
 _SUMMARY_META = ("run_id", "commit", "config_id", "seed", "patch_pool_id")
 _SUMMARY_STRINGS = {key: str for key in ("run_id", "commit", "config_id", "patch_pool_id", "status", "dataset")}
 _EPS = 1e-12
@@ -102,12 +102,12 @@ def _check_frame(frame: pd.DataFrame, label: str, datasets: list[str], seeds: li
     if missing_columns:
         raise ValueError(f"{label}에 필요한 열이 없습니다: {', '.join(missing_columns)}")
     frame = frame[list(_COLUMNS)]
-    for column in _METRIC_COLUMNS:
+    for column, metric in _METRIC_COLUMNS.items():
         for value in frame[column]:
             if not _is_real_number(value):
-                raise ValueError(f"{label}의 {column}(PSNR)에 수가 아닌 값({value!r})이 있습니다.")
+                raise ValueError(f"{label}의 {column}({metric})에 수가 아닌 값({value!r})이 있습니다.")
             if not math.isfinite(value):
-                raise ValueError(f"{label}의 {column}(PSNR)에 유한하지 않은 값이 있습니다.")
+                raise ValueError(f"{label}의 {column}({metric})에 유한하지 않은 값이 있습니다.")
     if frame.duplicated(["seed", "dataset"]).any():
         raise ValueError(f"{label}에 같은 (seed, dataset) 기록이 중복입니다.")
     expected = set(itertools.product(seeds, datasets))
@@ -186,15 +186,29 @@ def select_lambda(
     }
 
 
+def _canonical(value: Any) -> str:
+    """`settings_sha256`(트레이너의 학습 설정 해시)과 같은 직렬화. `==`와 달리 1과 1.0을 구별한다."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+
+
 def _differing_keys(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     keys = []
     for section in sorted(old.keys() | new.keys()):
         old_value, new_value = old.get(section), new.get(section)
         if isinstance(old_value, dict) and isinstance(new_value, dict):
-            keys += [f"{section}.{k}" for k in sorted(old_value.keys() | new_value.keys()) if old_value.get(k) != new_value.get(k)]
-        elif old_value != new_value:
+            keys += [
+                f"{section}.{k}"
+                for k in sorted(old_value.keys() | new_value.keys())
+                if _canonical(old_value.get(k)) != _canonical(new_value.get(k))
+            ]
+        elif _canonical(old_value) != _canonical(new_value):
             keys.append(section)
     return keys
+
+
+def _same_settings(old: dict[str, Any], new: dict[str, Any]) -> bool:
+    """사본 대조는 실행별 설정 해시와 같은 기준으로 한다(재사용과 해시 대조가 서로 다른 판정을 내리지 않게)."""
+    return settings_sha256(old) == settings_sha256(new)
 
 
 def write_fair_copy(folder: Path, fair: dict[str, Any]) -> str:
@@ -212,7 +226,7 @@ def write_fair_copy(folder: Path, fair: dict[str, Any]) -> str:
     has_records = runs.is_dir() and any(runs.iterdir())
     if has_records and path.is_file():
         existing = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if existing == fair:
+        if _same_settings(existing, fair):
             return "reused"
         raise ValueError(
             f"{folder.name}에는 기존 사본으로 만든 실행 기록이 있어 사본을 바꿀 수 없습니다(바뀐 키: {', '.join(_differing_keys(existing, fair))}). "
@@ -247,7 +261,7 @@ def _run_settings_name(config_id: str, seed: int) -> str:
 def _check_copy_is_planned(folder: Path, fair: dict[str, Any]) -> None:
     """폴더의 사본이 이번에 실행하려는 설정과 같은지 확인한다(셀 3이 멈춘 뒤 셀 4·5만 실행하는 경우를 막는다)."""
     existing = _read_fair_copy(folder)
-    if existing != fair:
+    if not _same_settings(existing, fair):
         raise ValueError(
             f"{folder.name}/{FAIR_COPY_FILENAME}이 이번 설정과 다릅니다(바뀐 키: {', '.join(_differing_keys(existing, fair))}). "
             "설정을 바꿨다면 그 폴더(기록·설정 해시)와 체크포인트를 지우고 셀 3부터 다시 실행하세요."
@@ -316,19 +330,24 @@ def check_run_settings(folder: Path, fair: dict[str, Any], config_id: str, seed:
 
 
 def _check_summary_matches_log(frame: pd.DataFrame, log: dict[str, Any], run_dir: Path) -> None:
-    """summary.csv에 메타 열이 있으면 같은 폴더 train_log.json과 같아야 한다(다른 실행 기록이 섞이지 않게)."""
+    """summary.csv의 메타 열은 같은 폴더 train_log.json과 같아야 한다(다른 실행 기록이 섞이지 않게).
+
+    메타 열이나 status 열이 없으면 대조할 수 없으므로 건너뛰지 않고 거부한다.
+    """
+    missing = [key for key in (*_SUMMARY_META, "status") if key not in frame.columns]
+    if missing:
+        raise ValueError(
+            f"실행 {run_dir.name}의 {SUMMARY_FILENAME}에 {', '.join(missing)} 열이 없어 {TRAIN_LOG_FILENAME}과 대조할 수 없습니다."
+        )
     for key in _SUMMARY_META:
-        if key not in frame.columns:
-            continue
         found = sorted({str(value) for value in frame[key]})
         if found != [str(log.get(key))]:
             raise ValueError(
                 f"실행 {run_dir.name}의 {SUMMARY_FILENAME} {key}({found})가 {TRAIN_LOG_FILENAME}({log.get(key)!r})와 다릅니다."
             )
-    if "status" in frame.columns:
-        found = sorted({str(value) for value in frame["status"]})
-        if found != [COMPLETE]:
-            raise ValueError(f"실행 {run_dir.name}의 {SUMMARY_FILENAME} status({found})가 complete가 아닙니다.")
+    found = sorted({str(value) for value in frame["status"]})
+    if found != [COMPLETE]:
+        raise ValueError(f"실행 {run_dir.name}의 {SUMMARY_FILENAME} status({found})가 complete가 아닙니다.")
 
 
 def _read_runs(
@@ -419,12 +438,8 @@ def load_lambda_pilot(
     candidates: dict[float, pd.DataFrame] = {}
     for folder in candidate_dirs:
         fair = _read_fair_copy(folder)
-        base_conditions, candidate_conditions = conditions_except_lambda(base_fair), conditions_except_lambda(fair)
-        if base_conditions != candidate_conditions:
-            base_pilot, candidate_pilot = base_conditions["pilot_determined"], candidate_conditions["pilot_determined"]
-            differing = sorted(k for k in base_pilot.keys() | candidate_pilot.keys() if base_pilot.get(k) != candidate_pilot.get(k))
-            if base_conditions["fixed_rules"] != candidate_conditions["fixed_rules"]:
-                differing.append("fixed_rules")
+        differing = _differing_keys(conditions_except_lambda(base_fair), conditions_except_lambda(fair))
+        if differing:
             raise ValueError(f"{folder.name}의 학습 조건이 베이스라인과 λ 외에도 다릅니다: {', '.join(differing)}")
         edge_lambda = _check_lambda(fair["pilot_determined"].get("edge_loss_lambda"), f"{folder.name}의 edge_loss_lambda")
         if edge_lambda in candidates:

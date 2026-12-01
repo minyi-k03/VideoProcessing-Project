@@ -300,6 +300,27 @@ def test_cli_rejects_summary_that_disagrees_with_its_train_log(tmp_path: Path, c
         _main(root, tmp_path)
 
 
+@pytest.mark.parametrize("column", ["run_id", "commit", "config_id", "patch_pool_id", "status"])
+def test_cli_rejects_summary_without_meta_column(tmp_path: Path, column):
+    # 메타 열이 없으면 train_log.json과 대조할 수 없으므로 건너뛰지 않고 거부한다.
+    root = _build_root(tmp_path)
+    run = root / "lambda_0.1" / "runs" / "c0-A-s0"
+    summary = pd.read_csv(run / "summary.csv", dtype=str)
+    summary.drop(columns=[column]).to_csv(run / "summary.csv", index=False)
+    with pytest.raises(ValueError, match=column):
+        _main(root, tmp_path)
+
+
+def test_cli_rejects_summary_with_only_metric_columns(tmp_path: Path):
+    # 교차 검증 재현: 지표 4열만 남긴 summary.csv가 대조 없이 통과했다.
+    root = _build_root(tmp_path)
+    run = root / "lambda_0.1" / "runs" / "c0-A-s0"
+    summary = pd.read_csv(run / "summary.csv", dtype=str)
+    summary[["seed", "dataset", "psnr_y", "edge_psnr"]].to_csv(run / "summary.csv", index=False)
+    with pytest.raises(ValueError, match="summary.csv"):
+        _main(root, tmp_path)
+
+
 @pytest.mark.parametrize("key, value", [("commit", None), ("commit", ""), ("patch_pool_id", None), ("patch_pool_id", " ")])
 def test_cli_rejects_runs_without_commit_or_patch_pool(tmp_path: Path, key, value):
     root = _build_root(tmp_path)
@@ -383,6 +404,20 @@ def test_write_fair_copy_refuses_to_change_the_copy_behind_existing_records(tmp_
     with pytest.raises(ValueError, match=key):
         write_fair_copy(folder, changed)
     assert (folder / "fair.yaml").read_bytes() == before
+
+
+def test_integer_and_float_lambda_are_different_settings(tmp_path: Path):
+    # `==`는 1과 1.0을 같게 보지만 settings_sha256은 다르게 본다. 사본 대조도 해시 기준이어야
+    # 재사용("reused")과 해시 대조가 서로 다른 판정을 내리지 않고, 오류가 바뀐 키를 가리킨다.
+    root = _build_root(tmp_path)  # lambda_1의 사본과 기록은 λ=1.0(float)
+    folder = root / "lambda_1"
+    before = (folder / "fair.yaml").read_bytes()
+    with pytest.raises(ValueError, match="edge_loss_lambda"):
+        write_fair_copy(folder, _fair(1))
+    assert (folder / "fair.yaml").read_bytes() == before
+    with pytest.raises(ValueError, match="edge_loss_lambda"):
+        check_run_settings(folder, _fair(1), "A", 0)
+    assert write_fair_copy(folder, _fair(1.0)) == "reused"
 
 
 # ---- 실행별 설정 해시: 기록을 만든 설정과 지금 설정이 같을 때만 재사용·선택한다 ----
