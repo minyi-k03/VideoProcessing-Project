@@ -1,0 +1,54 @@
+# T4.2 λ 파일럿 점검용 사본. 공정 비교 조건이 아니다(확정은 T4.2, configs/fair_comparison.yaml).
+fixed_rules:
+  scale: 4
+  degradation: bicubic
+  bicubic_rule: matlab_imresize_antialias
+  color_standard: bt601_matlab_rgb2ycbcr
+  eval_checkpoint: last_epoch
+  max_hours: 3.0
+  seeds:
+  - 0
+  - 1
+  - 2
+  datasets:
+  - Set5
+  - Set14
+  - BSD100
+  - Urban100
+  shave_border: 4
+  lpips_backbone: alex
+infer_benchmark:
+  lr_height: 180
+  lr_width: 320
+  sr_height: 720
+  sr_width: 1280
+  batch_size: 1
+  precision: fp32
+  warmup_runs: 10
+  repeat_runs: 100
+pilot_determined:
+  patch_pool_id: div2k_x4_p96_n10000_s42_e8bc539e
+  patch_pool_size: 10000
+  patch_size_hr: 96
+  patches_per_epoch: 10000
+  epochs: 30
+  batch_size: 16
+  learning_rate: 0.001
+  optimizer: adam
+  scheduler: none
+  augmentation: rot90x4_hflip
+  edge_loss_lambda: 0.1
+  edge_top_q: 20
+  representative_images:
+    Set5:
+      median: bird
+      worst: butterfly
+    Set14:
+      median: coastguard
+      worst: comic
+    BSD100:
+      median: '271035'
+      worst: '167083'
+    Urban100:
+      median: img_031
+      worst: img_011
