@@ -2,5 +2,8 @@
   "config_id": "A",
   "seed": 1,
   "settings_sha256": "7b24bebf3b3c4a65419b424723c6a98567168d6eb637f88419bcf2443bea6850",
-  "source": "backfill"
+  "source": "backfill",
+  "run_id": "9ae4537686b204eb4703a6cd1da51b58670f5b26-A-s1",
+  "summary_sha256": "482bff39331077e19f162aa97aa0f9329b03788049ab601a906c1bcd21efecde",
+  "train_log_sha256": "0b05d812987bfa03efabe6319d764fefa44d781aaecac0cdfd62b0720b7d30ce"
 }

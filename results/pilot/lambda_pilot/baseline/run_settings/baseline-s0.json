@@ -2,5 +2,8 @@
   "config_id": "baseline",
   "seed": 0,
   "settings_sha256": "81b65dcae078210fce2f9ab21d41162b6ba090ef22a55cb80d664a38a849534a",
-  "source": "backfill"
+  "source": "backfill",
+  "run_id": "9ae4537686b204eb4703a6cd1da51b58670f5b26-baseline-s0",
+  "summary_sha256": "8acfdec7a9a1fd61228c139fc30222590de08f5debdfb60f22a6bf692d15b909",
+  "train_log_sha256": "aa26311fae6996326dd1ccd79b51c38da3fd31a34c5b6b5d549a32313bb475ed"
 }

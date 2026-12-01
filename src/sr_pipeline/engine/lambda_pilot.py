@@ -20,18 +20,26 @@
 
 실행별 설정 해시: `train_log.json`에는 λ가 남지 않아(스키마는 본 실행과 같게 둔다) 사본만으로는 사본이 바뀌거나
 맞바뀌었는지 알 수 없다. 그래서 실행 직전에 그 사본의 해시(`settings_sha256`, 트레이너가 체크포인트에 저장하는
-학습 설정 해시와 같은 계산)를 실행별로 남기고(`record_run_settings`), 기록을 재사용하거나(`check_run_settings`)
-λ를 고를 때(`load_lambda_pilot`) 대조한다. 해시 파일은 실행 기록 폴더·체크포인트 폴더 밖에 두어 트레이너·평가기의
-"이미 있으면 거부" 검사와 겹치지 않는다. `source`는 `run_start`(실행 직전 기록) 또는 `backfill`(해시 도입 전 기록을
-커밋된 사본으로 사후 보완)이다.
+학습 설정 해시와 같은 계산)를 실행별로 남기고(`record_run_settings`), 실행이 끝나면 같은 파일에 그 실행의
+`run_id`와 산출물 해시(`summary_sha256`, `train_log_sha256`)를 묶는다(`bind_run_artifacts`). 구성 A의 run_id는 λ와
+무관하므로, 산출물 해시가 없으면 다른 후보 폴더의 `summary.csv`와 맞바꿔도 드러나지 않는다. 기록을 재사용하거나
+(`check_run_settings`) λ를 고를 때(`load_lambda_pilot`) 설정 해시와 산출물 해시를 모두 대조한다. 산출물 해시는
+줄바꿈을 LF로 맞춘 UTF-8 바이트로 계산한다(`text_sha256`, Windows 작업 트리·Colab·git 저장본이 같은 값).
+해시 파일은 실행 기록 폴더·체크포인트 폴더 밖에 두어 트레이너·평가기의 "이미 있으면 거부" 검사와 겹치지 않는다.
+`source`는 `run_start`(실행 직전 기록) 또는 `backfill`(해시 도입 전 기록을 커밋된 사본·기록으로 사후 보완)이다.
+
+노트북 셀 4는 실행마다 `prepare_lambda_pilot_run`을 부른다. 설정이 사본·실행 직전 해시와 다르면 아무것도 지우지 않고
+멈추고, 산출물까지 맞는 완료 기록은 재사용하며, 끝나지 않은 실행만 지운 뒤 실행 직전 해시를 남긴다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import math
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +59,10 @@ RUN_SETTINGS_DIRNAME = "run_settings"
 SETTINGS_SOURCE_RUN_START = "run_start"
 SETTINGS_SOURCE_BACKFILL = "backfill"
 _SETTINGS_SOURCES = (SETTINGS_SOURCE_RUN_START, SETTINGS_SOURCE_BACKFILL)
+_ARTIFACT_FIELDS = ("run_id", "summary_sha256", "train_log_sha256")
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+REUSE = "reuse"
+RUN = "run"
 RULE = (
     "시드별 (A − 같은 시드 베이스라인) PSNR(Y) 차이를 테스트셋 평균한 뒤 시드 평균(Δ)으로 비교한다. "
     "Δ가 0보다 크고 최고 Δ와의 차이가 최고 후보의 시드 간 편차(최대−최소) 이내인 후보(적격 후보) 중 가장 작은 λ를 고른다. "
@@ -283,14 +294,26 @@ def record_run_settings(folder: Path, fair: dict[str, Any], config_id: str, seed
             f"{folder.name}에 {config_id}-s{int(seed)}의 실행 기록({', '.join(existing_runs)})이 있어 설정 해시를 새로 남길 수 없습니다."
         )
     path = folder / RUN_SETTINGS_DIRNAME / _run_settings_name(config_id, seed)
-    path.parent.mkdir(parents=True, exist_ok=True)
     record = {"config_id": config_id, "seed": int(seed), "settings_sha256": settings_sha256(fair), "source": SETTINGS_SOURCE_RUN_START}
-    path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _write_run_settings(path, record)
     return path
 
 
-def _read_run_settings(folder: Path, config_id: str, seed: int) -> str:
-    """실행별 설정 해시 파일을 읽고 형식을 확인해 해시를 돌려준다."""
+def _write_run_settings(path: Path, record: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    partial.replace(path)
+
+
+def text_sha256(path: Path) -> str:
+    """텍스트 산출물의 SHA-256. 줄바꿈을 LF로 맞춘 UTF-8 바이트로 계산해 Windows 작업 트리(CRLF)·Colab·git 저장본이 같은 값을 낸다."""
+    text = Path(path).read_bytes().decode("utf-8")
+    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+
+
+def _read_run_settings(folder: Path, config_id: str, seed: int) -> dict[str, Any]:
+    """실행별 설정 해시 파일을 읽고 형식을 확인해 돌려준다. 산출물 필드는 있으면 형식만 확인한다(없는지는 대조할 때 본다)."""
     name = _run_settings_name(config_id, seed)
     path = folder / RUN_SETTINGS_DIRNAME / name
     if not path.is_file():
@@ -307,26 +330,142 @@ def _read_run_settings(folder: Path, config_id: str, seed: int) -> str:
         raise ValueError(f"{where}의 seed({data.get('seed')!r})가 {int(seed)}가 아닙니다.")
     if data.get("source") not in _SETTINGS_SOURCES:
         raise ValueError(f"{where}의 source({data.get('source')!r})가 {', '.join(_SETTINGS_SOURCES)} 중 하나가 아닙니다.")
-    value = data.get("settings_sha256")
-    if not isinstance(value, str) or not _SHA256_HEX.fullmatch(value):
-        raise ValueError(f"{where}의 settings_sha256({value!r})가 SHA-256 16진 문자열이 아닙니다.")
-    return value
+    for key in ("settings_sha256", "summary_sha256", "train_log_sha256"):
+        value = data.get(key)
+        if (key == "settings_sha256" or key in data) and (not isinstance(value, str) or not _SHA256_HEX.fullmatch(value)):
+            raise ValueError(f"{where}의 {key}({value!r})가 SHA-256 16진 문자열이 아닙니다.")
+    if "run_id" in data and (not isinstance(data["run_id"], str) or not data["run_id"].strip()):
+        raise ValueError(f"{where}의 run_id({data['run_id']!r})가 비어 있지 않은 문자열이 아닙니다.")
+    return data
 
 
-def check_run_settings(folder: Path, fair: dict[str, Any], config_id: str, seed: int) -> None:
-    """기록을 재사용하거나 λ를 고르기 전에, 그 기록을 만든 설정이 `fair`(이번 설정)와 같은지 확인한다.
-
-    폴더의 사본이 `fair`와 같고, 실행 직전에 남긴 해시가 `settings_sha256(fair)`와 같아야 한다. 다르면 `ValueError`,
-    해시 파일이 없으면 `FileNotFoundError`.
-    """
-    folder = Path(folder)
-    _check_copy_is_planned(folder, fair)
-    recorded = _read_run_settings(folder, config_id, seed)
-    if recorded != settings_sha256(fair):
+def _check_settings_hash(folder: Path, record: dict[str, Any], expected: str, config_id: str, seed: int) -> None:
+    if record["settings_sha256"] != expected:
         raise ValueError(
             f"{folder.name}의 {config_id}-s{int(seed)} 기록을 만든 설정의 settings_sha256이 이번 설정과 다릅니다"
             "(실행 뒤에 사본이 바뀌었습니다). 그 폴더(기록·설정 해시)와 체크포인트를 지우고 다시 실행하세요."
         )
+
+
+def _run_dirs(folder: Path, config_id: str, seed: int) -> list[Path]:
+    return sorted(p for p in (folder / "runs").glob(f"*-{config_id}-s{int(seed)}") if p.is_dir())
+
+
+def _single_run_dir(folder: Path, config_id: str, seed: int) -> Path:
+    found = _run_dirs(folder, config_id, seed)
+    if len(found) != 1:
+        raise ValueError(
+            f"{folder.name}에 {config_id}-s{int(seed)}의 실행 기록 폴더가 정확히 1개여야 합니다(찾은 것: {[p.name for p in found]})."
+        )
+    return found[0]
+
+
+def _artifact_hashes(run_dir: Path) -> dict[str, str]:
+    """실행 폴더의 run_id와 산출물(summary.csv, train_log.json) 해시."""
+    for name in (SUMMARY_FILENAME, TRAIN_LOG_FILENAME):
+        if not (run_dir / name).is_file():
+            raise FileNotFoundError(f"실행 {run_dir.name}에 {name}가 없습니다.")
+    return {
+        "run_id": run_dir.name,
+        "summary_sha256": text_sha256(run_dir / SUMMARY_FILENAME),
+        "train_log_sha256": text_sha256(run_dir / TRAIN_LOG_FILENAME),
+    }
+
+
+def _check_run_artifacts(folder: Path, record: dict[str, Any], config_id: str, seed: int, run_dir: Path) -> None:
+    """설정 해시 파일에 묶인 run_id·산출물 해시가 실행 폴더의 실제 산출물과 같은지 확인한다."""
+    where = f"{folder.name}/{RUN_SETTINGS_DIRNAME}/{_run_settings_name(config_id, seed)}"
+    missing = [key for key in _ARTIFACT_FIELDS if key not in record]
+    if missing:
+        raise ValueError(
+            f"{where}에 실행 산출물 해시({', '.join(missing)})가 없어 {run_dir.name}의 기록이 그 설정으로 만든 산출물인지 "
+            "확인할 수 없습니다. 실행 뒤 bind_run_artifacts가 호출되지 않았다면 그 실행의 기록·체크포인트를 지우고 다시 실행하세요."
+        )
+    actual = _artifact_hashes(run_dir)
+    differing = [key for key in _ARTIFACT_FIELDS if record[key] != actual[key]]
+    if differing:
+        raise ValueError(
+            f"실행 {run_dir.name}의 산출물이 {where}에 묶인 값과 다릅니다({', '.join(differing)}). "
+            "실행 뒤에 기록이 바뀌었거나 다른 폴더의 기록과 바뀌었습니다."
+        )
+
+
+def bind_run_artifacts(folder: Path, fair: dict[str, Any], config_id: str, seed: int) -> Path:
+    """실행이 끝난 직후, 실행 직전에 남긴 설정 해시 파일에 그 실행의 run_id와 산출물 해시를 묶는다.
+
+    사본과 실행 직전 해시가 `fair`(이번 설정)와 같고, (구성, 시드)의 실행 폴더가 정확히 1개이며, 그 `train_log.json`이
+    complete이고 run_id가 폴더 이름과 같아야 한다. 이미 같은 산출물로 묶여 있으면 그대로 두고, 다른 산출물로 묶여
+    있으면 `ValueError`(한 번 묶은 산출물은 바꾸지 않는다).
+    """
+    folder = Path(folder)
+    _check_copy_is_planned(folder, fair)
+    record = _read_run_settings(folder, config_id, seed)
+    _check_settings_hash(folder, record, settings_sha256(fair), config_id, seed)
+    run_dir = _single_run_dir(folder, config_id, seed)
+    actual = _artifact_hashes(run_dir)
+    log = json.loads((run_dir / TRAIN_LOG_FILENAME).read_text(encoding="utf-8"))
+    if log.get("status") != COMPLETE:
+        raise ValueError(f"실행 {run_dir.name}이(가) complete가 아니라 산출물을 묶지 않습니다(status={log.get('status')!r}).")
+    if log.get("run_id") != run_dir.name:
+        raise ValueError(f"실행 폴더 {run_dir.name}의 {TRAIN_LOG_FILENAME} run_id({log.get('run_id')!r})가 폴더 이름과 다릅니다.")
+    path = folder / RUN_SETTINGS_DIRNAME / _run_settings_name(config_id, seed)
+    bound = {key: record[key] for key in _ARTIFACT_FIELDS if key in record}
+    if bound:
+        differing = [key for key in _ARTIFACT_FIELDS if bound.get(key) != actual[key]]
+        if differing:
+            raise ValueError(f"{folder.name}/{RUN_SETTINGS_DIRNAME}/{path.name}은 이미 다른 산출물에 묶여 있습니다({', '.join(differing)}).")
+        return path
+    _write_run_settings(path, {**record, **actual})
+    return path
+
+
+def check_run_settings(folder: Path, fair: dict[str, Any], config_id: str, seed: int) -> None:
+    """기록을 재사용하거나 λ를 고르기 전에, 그 기록이 `fair`(이번 설정)로 만든 바로 그 산출물인지 확인한다.
+
+    폴더의 사본이 `fair`와 같고, 실행 직전에 남긴 해시가 `settings_sha256(fair)`와 같고, (구성, 시드)의 실행 폴더가
+    정확히 1개이며 그 run_id·`summary.csv`·`train_log.json` 해시가 묶인 값과 같아야 한다. 다르거나 산출물 해시가
+    없으면 `ValueError`, 해시 파일이 없으면 `FileNotFoundError`.
+    """
+    folder = Path(folder)
+    _check_copy_is_planned(folder, fair)
+    record = _read_run_settings(folder, config_id, seed)
+    _check_settings_hash(folder, record, settings_sha256(fair), config_id, seed)
+    _check_run_artifacts(folder, record, config_id, seed, _single_run_dir(folder, config_id, seed))
+
+
+def _is_evaluated(run_dir: Path) -> bool:
+    """평가까지 끝났는지: summary.csv와 train_log.json이 있다. complete가 아니면(3시간 상한) 사람이 판단하도록 멈춘다."""
+    log_path = run_dir / TRAIN_LOG_FILENAME
+    if not (run_dir / SUMMARY_FILENAME).is_file() or not log_path.is_file():
+        return False
+    status = json.loads(log_path.read_text(encoding="utf-8")).get("status")
+    if status != COMPLETE:
+        raise RuntimeError(f"{run_dir.name}: 평가까지 끝났지만 status={status!r}입니다(3시간 상한). 지우지 않고 멈춥니다. 사람이 판단하세요.")
+    return True
+
+
+def prepare_lambda_pilot_run(folder: Path, fair: dict[str, Any], config_id: str, seed: int, checkpoint_dir: Path) -> str:
+    """노트북 셀 4가 실행마다 부르는 준비. 재사용할 기록이 있으면 `"reuse"`, 실행해야 하면 `"run"`을 돌려준다.
+
+    지우기 전에 먼저 대조한다: 사본이 `fair`와 다르거나, 이 (구성, 시드)의 실행 직전 해시가 이미 있는데 이번 설정과
+    다르면 아무것도 지우지 않고 `ValueError`. 평가까지 끝난 기록은 `check_run_settings`(산출물 해시 포함)를 통과할
+    때만 재사용한다. 끝나지 않은 이전 시도만 기록·체크포인트(`<checkpoint_dir>/<run_id>`)를 지우고 처음부터 다시 하며,
+    그 직전에 이번 실행의 설정 해시를 남긴다(trainer는 이전 파일이 있으면 덮어쓰지 않고 멈춘다).
+    """
+    folder, checkpoint_dir = Path(folder), Path(checkpoint_dir)
+    _check_copy_is_planned(folder, fair)
+    if (folder / RUN_SETTINGS_DIRNAME / _run_settings_name(config_id, seed)).is_file():
+        record = _read_run_settings(folder, config_id, seed)
+        _check_settings_hash(folder, record, settings_sha256(fair), config_id, seed)
+    previous = _run_dirs(folder, config_id, seed)
+    if any([_is_evaluated(run_dir) for run_dir in previous]):
+        check_run_settings(folder, fair, config_id, seed)
+        return REUSE
+    stale_checkpoints = sorted(p for p in checkpoint_dir.glob(f"*-{config_id}-s{int(seed)}") if p.is_dir())
+    for stale in previous + stale_checkpoints:
+        shutil.rmtree(stale)
+    record_run_settings(folder, fair, config_id, seed)
+    return RUN
 
 
 def _check_summary_matches_log(frame: pd.DataFrame, log: dict[str, Any], run_dir: Path) -> None:
@@ -382,11 +521,14 @@ def _read_runs(
         frame = pd.read_csv(summary_path, dtype=_SUMMARY_STRINGS)
         _check_summary_matches_log(frame, log, run_dir)
         # 기록에 남지 않는 조건(λ 등)은 실행 직전에 남긴 사본 해시로 대조한다(사본 교체·맞바꿈을 잡는다).
-        if _read_run_settings(folder, config_id, log["seed"]) != copy_sha256:
+        record = _read_run_settings(folder, config_id, log["seed"])
+        if record["settings_sha256"] != copy_sha256:
             raise ValueError(
                 f"실행 {run_dir.name}을 시작할 때의 settings_sha256이 지금 {folder.name}/{FAIR_COPY_FILENAME}의 해시와 다릅니다"
                 "(실행 뒤에 사본이 바뀌었거나 다른 폴더의 사본과 바뀌었습니다)."
             )
+        # 그 설정으로 만든 바로 그 산출물인지 대조한다(A의 run_id는 λ와 무관해 summary.csv 맞바꿈을 메타 열로는 못 잡는다).
+        _check_run_artifacts(folder, record, config_id, log["seed"], run_dir)
         frames.append(frame)
         logs.append(log)
     if not frames:

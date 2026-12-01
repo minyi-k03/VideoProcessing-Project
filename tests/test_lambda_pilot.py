@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 from types import ModuleType
 
@@ -23,15 +24,19 @@ import yaml
 
 from experiment_helpers import args_for
 from sr_pipeline.engine.lambda_pilot import (
+    bind_run_artifacts,
     check_run_settings,
+    prepare_lambda_pilot_run,
     record_run_settings,
     select_lambda,
     settings_sha256,
+    text_sha256,
     write_fair_copy,
 )
 from sr_pipeline.engine.trainer import STATE_FILENAME
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+COMMITTED_PILOT = REPO_ROOT / "results" / "pilot" / "lambda_pilot"  # T4.2에서 커밋된 실제 λ 파일럿 기록(12회)
 DATASETS = ["S", "T"]
 SEEDS = [0, 1]
 
@@ -192,9 +197,7 @@ def _fair(edge_lambda: float, **overrides) -> dict:
     return {"fixed_rules": {"datasets": DATASETS, "seeds": [0, 1, 2]}, "pilot_determined": pilot}
 
 
-def _write_candidate(
-    root: Path, name: str, edge_lambda: float, config_id: str, psnr: float, *, status: str = "complete", **fair_overrides
-) -> None:
+def _write_candidate(root: Path, name: str, edge_lambda: float, config_id: str, psnr: float, **fair_overrides) -> None:
     folder = root / name
     (folder / "runs").mkdir(parents=True, exist_ok=True)
     fair = _fair(edge_lambda, **fair_overrides)
@@ -203,10 +206,11 @@ def _write_candidate(
         record_run_settings(folder, fair, config_id, seed)  # 노트북 셀 4처럼 실행 직전에 설정 해시를 남긴다
         run = folder / "runs" / f"c0-{config_id}-s{seed}"
         run.mkdir()
-        meta = {"run_id": run.name, "commit": "c0", "config_id": config_id, "patch_pool_id": "pool_x", "status": status}
+        meta = {"run_id": run.name, "commit": "c0", "config_id": config_id, "patch_pool_id": "pool_x", "status": "complete"}
         _rows({(seed, d): psnr for d in DATASETS}).assign(**meta).to_csv(run / "summary.csv", index=False)
         log = {**meta, "seed": seed, "epochs_done": 3, "epochs_total": 3}
         (run / "train_log.json").write_text(json.dumps(log), encoding="utf-8")
+        bind_run_artifacts(folder, fair, config_id, seed)  # 노트북 셀 4처럼 실행이 끝나면 산출물 해시를 묶는다
 
 
 def _edit_summary(run: Path, **columns) -> None:
@@ -535,12 +539,190 @@ def test_record_run_settings_refuses_to_rebind_an_existing_record(tmp_path: Path
     assert path.read_bytes() == before
 
 
+# ---- 실행 산출물 해시: 설정 해시 파일이 그 설정으로 만든 summary.csv·train_log.json까지 묶는다 ----
+
+
+def test_bind_run_artifacts_records_the_run_and_its_output_hashes(tmp_path: Path):
+    root = _build_root(tmp_path)
+    folder, run = root / "lambda_0.1", root / "lambda_0.1" / "runs" / "c0-A-s0"
+    recorded = json.loads(_settings_file(folder, "A", 0).read_text(encoding="utf-8"))
+    assert recorded["run_id"] == run.name
+    assert recorded["summary_sha256"] == text_sha256(run / "summary.csv")
+    assert recorded["train_log_sha256"] == text_sha256(run / "train_log.json")
+    assert recorded["settings_sha256"] == settings_sha256(_fair(0.1)) and recorded["source"] == "run_start"
+
+
+def test_text_sha256_ignores_crlf_line_endings(tmp_path: Path):
+    # Windows 작업 트리(core.autocrlf)·Colab·git 저장본이 같은 해시를 내야 한다.
+    (tmp_path / "lf.csv").write_bytes("a,b\n1,λ\n".encode("utf-8"))
+    (tmp_path / "crlf.csv").write_bytes("a,b\r\n1,λ\r\n".encode("utf-8"))
+    assert text_sha256(tmp_path / "lf.csv") == text_sha256(tmp_path / "crlf.csv")
+
+
+def test_bind_run_artifacts_is_idempotent_and_refuses_to_rebind_other_outputs(tmp_path: Path):
+    root = _build_root(tmp_path)
+    folder = root / "lambda_0.1"
+    path = _settings_file(folder, "A", 0)
+    before = path.read_bytes()
+    bind_run_artifacts(folder, _fair(0.1), "A", 0)  # 같은 산출물이면 그대로
+    assert path.read_bytes() == before
+    _edit_summary(folder / "runs" / "c0-A-s0", psnr_y="31.0")
+    with pytest.raises(ValueError, match="summary_sha256"):
+        bind_run_artifacts(folder, _fair(0.1), "A", 0)
+    assert path.read_bytes() == before
+
+
+def test_bind_run_artifacts_requires_one_completed_run_made_with_the_planned_settings(tmp_path: Path):
+    folder = tmp_path / "lambda_0.1"
+    write_fair_copy(folder, _fair(0.1))
+    record_run_settings(folder, _fair(0.1), "A", 0)
+    with pytest.raises(ValueError, match="A-s0"):
+        bind_run_artifacts(folder, _fair(0.1), "A", 0)  # 실행 폴더가 없다
+    with pytest.raises(ValueError, match="epochs"):
+        bind_run_artifacts(folder, _fair(0.1, epochs=4), "A", 0)  # 사본과 다른 설정
+
+
+def _copy_committed_pilot(tmp_path: Path) -> Path:
+    root = tmp_path / "lambda_pilot"
+    shutil.copytree(COMMITTED_PILOT, root, ignore=shutil.ignore_patterns("lambda_pilot.json"))
+    return root
+
+
+def _select_committed(root: Path, tmp_path: Path) -> dict:
+    args = ["--root", str(root), "--seeds", "0", "1", "--lambdas", "0.01", "0.03", "0.1", "0.3", "1.0"]
+    return _load_cli().main(args + ["--out", str(tmp_path / "o.json")])
+
+
+def _committed_run(folder: Path, config_id: str, seed: int) -> Path:
+    (run,) = (folder / "runs").glob(f"*-{config_id}-s{seed}")
+    return run
+
+
+def _fair_of(folder: Path) -> dict:
+    return yaml.safe_load((folder / "fair.yaml").read_text(encoding="utf-8"))
+
+
+def test_committed_pilot_records_are_bound_and_still_select_0_03(tmp_path: Path):
+    root = _copy_committed_pilot(tmp_path)
+    assert _select_committed(root, tmp_path)["selected_lambda"] == 0.03
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+        config_id = "baseline" if folder.name == "baseline" else "A"
+        for seed in SEEDS:
+            check_run_settings(folder, _fair_of(folder), config_id, seed)
+
+
+def test_summaries_swapped_between_lambda_folders_are_rejected(tmp_path: Path):
+    # 리뷰 P1 재현: 구성 A의 run_id는 λ와 무관해서 두 후보의 시드 0 summary.csv만 맞바꾸면
+    # 메타 열 대조와 설정 해시 대조를 모두 통과하고 선택이 0.03에서 0.01로 바뀌었다.
+    root = _copy_committed_pilot(tmp_path)
+    first = _committed_run(root / "lambda_0.01", "A", 0) / "summary.csv"
+    second = _committed_run(root / "lambda_0.03", "A", 0) / "summary.csv"
+    first_bytes, second_bytes = first.read_bytes(), second.read_bytes()
+    first.write_bytes(second_bytes)
+    second.write_bytes(first_bytes)
+    with pytest.raises(ValueError, match="summary_sha256"):
+        _select_committed(root, tmp_path)
+    for name in ("lambda_0.01", "lambda_0.03"):
+        with pytest.raises(ValueError, match="summary_sha256"):
+            check_run_settings(root / name, _fair_of(root / name), "A", 0)
+
+
+def test_changed_train_log_is_rejected(tmp_path: Path):
+    root = _copy_committed_pilot(tmp_path)
+    path = _committed_run(root / "lambda_0.03", "A", 1) / "train_log.json"
+    log = json.loads(path.read_text(encoding="utf-8"))
+    log["train_minutes"] += 1.0
+    path.write_text(json.dumps(log, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="train_log_sha256"):
+        _select_committed(root, tmp_path)
+    with pytest.raises(ValueError, match="train_log_sha256"):
+        check_run_settings(root / "lambda_0.03", _fair_of(root / "lambda_0.03"), "A", 1)
+
+
+def test_settings_hash_without_output_hashes_is_rejected(tmp_path: Path):
+    # 실행 직전 기록(run_start)만 있고 산출물을 묶지 않은 기록은 받아들이지 않는다.
+    root = _copy_committed_pilot(tmp_path)
+    path = _settings_file(root / "lambda_0.03", "A", 0)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    kept = {key: data[key] for key in ("config_id", "seed", "settings_sha256")}
+    path.write_text(json.dumps({**kept, "source": "run_start"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="산출물 해시"):
+        _select_committed(root, tmp_path)
+    with pytest.raises(ValueError, match="산출물 해시"):
+        check_run_settings(root / "lambda_0.03", _fair_of(root / "lambda_0.03"), "A", 0)
+
+
+# ---- 셀 4의 준비·정리: 끝나지 않은 실행을 지우기 전에 설정부터 대조한다 ----
+
+
+def _interrupted_run(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """30에폭 설정으로 학습은 끝났지만 평가 전에 끊긴 실행(summary.csv 없음)과 그 체크포인트."""
+    folder = tmp_path / "lambda_pilot" / "lambda_0.1"
+    fair = _fair(0.1, epochs=30)
+    write_fair_copy(folder, fair)
+    record_run_settings(folder, fair, "A", 0)
+    run = folder / "runs" / "c0-A-s0"
+    run.mkdir(parents=True)
+    log = {"run_id": run.name, "config_id": "A", "seed": 0, "status": "complete", "epochs_done": 30, "epochs_total": 30}
+    (run / "train_log.json").write_text(json.dumps(log), encoding="utf-8")
+    checkpoint = tmp_path / "ckpt" / "lambda_0.1" / "c0-A-s0"
+    checkpoint.mkdir(parents=True)
+    (checkpoint / STATE_FILENAME).write_bytes(b"state")
+    return folder, run, checkpoint
+
+
+def test_prepare_refuses_changed_settings_before_deleting_an_interrupted_run(tmp_path: Path):
+    # 리뷰 P2 재현: 셀 3을 건너뛰고 31에폭으로 셀 4를 실행하면 기록·체크포인트를 먼저 지운 뒤에야 멈췄다.
+    folder, run, checkpoint = _interrupted_run(tmp_path)
+    with pytest.raises(ValueError, match="epochs"):
+        prepare_lambda_pilot_run(folder, _fair(0.1, epochs=31), "A", 0, checkpoint.parent)
+    assert (run / "train_log.json").is_file()
+    assert (checkpoint / STATE_FILENAME).is_file()
+
+
+def test_prepare_refuses_an_interrupted_run_started_with_other_settings(tmp_path: Path):
+    folder, run, checkpoint = _interrupted_run(tmp_path)
+    path = _settings_file(folder, "A", 0)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**data, "settings_sha256": "0" * 64}), encoding="utf-8")
+    with pytest.raises(ValueError, match="settings_sha256"):
+        prepare_lambda_pilot_run(folder, _fair(0.1, epochs=30), "A", 0, checkpoint.parent)
+    assert (run / "train_log.json").is_file()
+    assert (checkpoint / STATE_FILENAME).is_file()
+
+
+def test_prepare_cleans_an_interrupted_run_with_the_same_settings(tmp_path: Path):
+    folder, run, checkpoint = _interrupted_run(tmp_path)
+    assert prepare_lambda_pilot_run(folder, _fair(0.1, epochs=30), "A", 0, checkpoint.parent) == "run"
+    assert not run.exists() and not checkpoint.exists()
+    recorded = json.loads(_settings_file(folder, "A", 0).read_text(encoding="utf-8"))
+    assert recorded == {"config_id": "A", "seed": 0, "settings_sha256": settings_sha256(_fair(0.1, epochs=30)), "source": "run_start"}
+
+
+def test_prepare_reuses_only_finished_runs_bound_to_their_outputs(tmp_path: Path):
+    root = _build_root(tmp_path)
+    folder = root / "lambda_0.1"
+    assert prepare_lambda_pilot_run(folder, _fair(0.1), "A", 0, tmp_path / "ckpt") == "reuse"
+    # 산출물을 묶기 전에 끊긴 완료 기록은 재사용하지도, 지우지도 않는다.
+    path = _settings_file(folder, "A", 1)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({k: data[k] for k in ("config_id", "seed", "settings_sha256", "source")}), encoding="utf-8")
+    with pytest.raises(ValueError, match="산출물 해시"):
+        prepare_lambda_pilot_run(folder, _fair(0.1), "A", 1, tmp_path / "ckpt")
+    assert (folder / "runs" / "c0-A-s1" / "summary.csv").is_file()
+    # 평가까지 끝났지만 complete가 아닌 실행(3시간 상한)은 사람이 판단하도록 지우지 않고 멈춘다.
+    _edit_log(folder / "runs" / "c0-A-s0", status="incomplete")
+    with pytest.raises(RuntimeError, match="incomplete"):
+        prepare_lambda_pilot_run(folder, _fair(0.1), "A", 0, tmp_path / "ckpt")
+    assert (folder / "runs" / "c0-A-s0" / "summary.csv").is_file()
+
+
 # ---- 종단 간: run_experiment.py가 만든 실제 기록을 select_lambda.py로 읽는다 (로컬 CPU, 합성 데이터) ----
 
 
 @pytest.mark.usefixtures("restore_global_random_state")
 def test_select_lambda_reads_records_written_by_run_experiment(cli, prepared_data, fair_path, tmp_path):
-    """노트북 셀 3~5와 같은 흐름: 폴더마다 점검용 사본을 두고 run_experiment로 실행한 뒤 고른다."""
+    """노트북 셀 3~5와 같은 흐름: 폴더마다 점검용 사본을 두고, 셀 4처럼 준비 → run_experiment → 산출물 해시 묶기를 한 뒤 고른다."""
     base_fair = yaml.safe_load(fair_path.read_text(encoding="utf-8"))
     root = tmp_path / "lambda_pilot"
     for name, config_id, edge_lambda in (("baseline", "baseline", 0.0), ("lambda_0.1", "A", 0.1)):
@@ -549,20 +731,27 @@ def test_select_lambda_reads_records_written_by_run_experiment(cli, prepared_dat
         fair = copy.deepcopy(base_fair)
         fair["pilot_determined"]["edge_loss_lambda"] = edge_lambda
         (folder / "fair.yaml").write_text(yaml.safe_dump(fair, allow_unicode=True), encoding="utf-8")
+        checkpoint_dir = tmp_path / "ckpt" / name  # 구성 A의 run_id는 λ와 무관하므로 폴더마다 나눈다(노트북과 같다)
         for seed in SEEDS:
-            record_run_settings(folder, fair, config_id, seed)  # 노트북 셀 4: 실행 직전에 설정 해시를 남긴다
-            # 구성 A의 run_id는 λ와 무관하므로 폴더마다 기록·체크포인트 위치를 나눈다(노트북과 같다).
+            # 노트북 셀 4: 준비(설정 대조·실행 직전 해시) → 실행 → 산출물 해시 묶기
+            assert prepare_lambda_pilot_run(folder, fair, config_id, seed, checkpoint_dir) == "run"
             argv = args_for(tmp_path, folder / "fair.yaml", config=config_id, seed=seed, data_dir=prepared_data,
-                            output_dir=folder / "runs", checkpoint_dir=tmp_path / "ckpt" / name)
+                            output_dir=folder / "runs", checkpoint_dir=checkpoint_dir)
             cli.main(argv)
+            bind_run_artifacts(folder, fair, config_id, seed)
         runs = sorted((folder / "runs").iterdir())
         assert len(runs) == len(SEEDS)
-        # 남긴 해시는 트레이너가 실행 시작 시 체크포인트에 저장한 학습 설정 해시와 같다.
         for run, seed in zip(runs, SEEDS):
-            state = torch.load(tmp_path / "ckpt" / name / run.name / STATE_FILENAME, map_location="cpu", weights_only=True)
+            # 남긴 해시는 트레이너가 실행 시작 시 체크포인트에 저장한 학습 설정 해시와 같다.
+            state = torch.load(checkpoint_dir / run.name / STATE_FILENAME, map_location="cpu", weights_only=True)
             recorded = json.loads(_settings_file(folder, config_id, seed).read_text(encoding="utf-8"))
             assert recorded["settings_sha256"] == state["settings_sha256"]
+            # 묶인 산출물은 실제 실행이 쓴 파일이다.
+            assert recorded["run_id"] == run.name
+            assert recorded["summary_sha256"] == text_sha256(run / "summary.csv")
+            assert recorded["train_log_sha256"] == text_sha256(run / "train_log.json")
             check_run_settings(folder, fair, config_id, seed)
+            assert prepare_lambda_pilot_run(folder, fair, config_id, seed, checkpoint_dir) == "reuse"
 
     result = _main(root, tmp_path)
 
