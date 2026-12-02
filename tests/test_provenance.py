@@ -1,6 +1,6 @@
 """진단·실행 코드 커밋 확인 바깥 동작 테스트 (Task T2.5 후속, T6.2 시작 조건).
 
-`resolve_code_commit`은 `src/`·`scripts/`·`configs/`를 마지막으로 바꾼 커밋을 돌려준다. 실행 기록(`results/`)·문서·노트북 커밋은
+`resolve_code_commit`은 `src/`·`scripts/`·`configs/`·`requirements.txt`를 마지막으로 바꾼 커밋을 돌려준다. 실행 기록(`results/`)·문서·노트북 커밋은
 `HEAD`를 바꿔도 이 값을 바꾸지 않아, 같은 코드로 이어 돈 실행이 같은 `commit`(그래서 같은 `run_id`)을 갖는다.
 `tmp_path`에 작은 git 저장소를 만들어 검증한다. git이 없는 환경에서는 건너뛴다.
 """
@@ -103,7 +103,7 @@ def test_allow_dirty_marks_the_code_commit_not_head(repo: Path) -> None:
 
 
 def test_a_repository_without_any_code_commit_is_rejected(tmp_path: Path) -> None:
-    """`src/`·`scripts/`·`configs/`에 커밋 이력이 없으면 어느 코드로 돌았는지 가리킬 커밋이 없다."""
+    """`src/`·`scripts/`·`configs/`·`requirements.txt`에 커밋 이력이 없으면 어느 코드로 돌았는지 가리킬 커밋이 없다."""
     only_results = _init(tmp_path / "only_results", ("results/pilot/.gitkeep", "docs/note.md"))
     with pytest.raises(RuntimeError, match="코드 경로"):
         resolve_code_commit(only_results)
@@ -189,3 +189,38 @@ def test_error_messages_list_files_without_a_trailing_slash(repo: Path, tmp_path
     for message in (str(dirty.value), str(no_history.value)):
         assert "src/·scripts/·configs/·requirements.txt" in message
         assert "requirements.txt/" not in message
+
+
+def _merge_no_ff(repo: Path, branch: str) -> str:
+    """GitHub의 "Create a merge commit"과 같은 병합 커밋을 만들어 새 HEAD를 돌려준다."""
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "--no-ff", "-m", "merge", branch)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def test_merging_a_code_branch_into_a_docs_only_main_keeps_the_branch_code_commit(repo: Path) -> None:
+    """PR을 병합 커밋으로 넣고 그 사이 main에 코드 변경이 없었으면, 병합 뒤에도 브랜치에서 확인한 코드 커밋이 그대로다."""
+    main = _git(repo, "branch", "--show-current")
+    _git(repo, "checkout", "-q", "-b", "feature")
+    branch_code_commit = commit_file(repo, "src/module.py", "x = 2\n")
+    commit_file(repo, "docs/03-plan.md", "branch note\n")
+    _git(repo, "checkout", "-q", main)
+    commit_file(repo, "notebooks/02_run.ipynb", "{}\n")
+
+    merge_commit = _merge_no_ff(repo, "feature")
+
+    assert merge_commit != branch_code_commit
+    assert resolve_code_commit(repo) == branch_code_commit
+
+
+def test_merging_when_both_sides_changed_code_makes_the_merge_commit_the_code_commit(repo: Path) -> None:
+    """양쪽이 모두 코드를 바꿨으면 병합 결과 코드는 어느 부모와도 달라서 병합 커밋이 새 코드 커밋이 된다."""
+    main = _git(repo, "branch", "--show-current")
+    _git(repo, "checkout", "-q", "-b", "feature")
+    branch_code_commit = commit_file(repo, "src/module.py", "x = 2\n")
+    _git(repo, "checkout", "-q", main)
+    main_code_commit = commit_file(repo, "scripts/run.py", "y = 2\n")
+
+    merge_commit = _merge_no_ff(repo, "feature")
+
+    assert resolve_code_commit(repo) == merge_commit
+    assert merge_commit not in (branch_code_commit, main_code_commit)
