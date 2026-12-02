@@ -6,7 +6,7 @@
 2. `<data-dir>/testsets/<데이터셋>/LR`의 SR 결과를 `--sr-dir`에 만든다. 데이터셋 이름은 공정 비교 조건 파일의
    `fixed_rules.datasets`에서 읽는다.
 3. 쓴 학습 설정과 실행 시점 커밋을 `--output-dir/pilot_train_settings.json`에 남긴다(입력·저장 경로는 기록하지 않는다).
-   `src/`·`scripts/`·`configs/`에 커밋되지 않은 변경이 있으면 학습을 시작하지 않고 멈춘다
+   `src/`·`scripts/`·`configs/`·`requirements.txt`에 커밋되지 않은 변경이 있거나 얕은 clone이면 학습을 시작하지 않고 멈춘다
    (`--allow-dirty`면 커밋 뒤에 `-dirty`를 붙여 기록).
 이어서 `scripts/run_pilot_diagnosis.py --sr-dir <sr-dir> --hr-dir <data-dir>/testsets`로 진단 4종을 돌린다.
 

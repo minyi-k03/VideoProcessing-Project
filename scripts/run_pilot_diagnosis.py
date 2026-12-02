@@ -8,7 +8,7 @@
 `edge_top_q`는 T4.2에서 확정되기 전이면 `--edge-top-q`로 넘겨야 하고, 확정 후에는 파일 값과 같아야 한다.
 쓴 값과 출처, 이 저장소의 현재 커밋은 `<output-dir>/diagnosis_settings.json`에 남는다.
 SR 생성 기록이 있으면 생성 코드 커밋도 남긴다. `--require-sr-provenance`로 생성 기록을 필수로 할 수 있다.
-`src/`·`scripts/`·`configs/`에 커밋되지 않은 변경이 있으면 멈춘다(`--allow-dirty`면 커밋 뒤에 `-dirty`를 붙여 기록).
+`src/`·`scripts/`·`configs/`·`requirements.txt`에 커밋되지 않은 변경이 있으면 멈춘다(`--allow-dirty`면 커밋 뒤에 `-dirty`를 붙여 기록). 얕은 clone은 항상 거부한다.
 
 같은 `--output-dir`에 다시 실행하면 진단 산출물만 바뀐다(이전 오차 지도가 섞이지 않고, 실패하면 이전 결과 그대로).
 파일럿 학습 설정 기록(`pilot_train_settings.json`) 등 진단이 만들지 않은 파일은 남는다.
