@@ -19,7 +19,7 @@ import yaml
 from PIL import Image
 
 from experiment_helpers import (
-    DATASETS, PATCH_HR, POOL_ID, POOL_SIZE, REPO_ROOT, SCALE, SYNTHETIC_PILOT_DETERMINED, git,
+    DATASETS, PATCH_HR, POOL_ID, POOL_SIZE, REPO_ROOT, SCALE, SYNTHETIC_PILOT_DETERMINED, git, init_code_repo,
 )
 from sr_pipeline.data.prepare import prepare_testsets
 from sr_pipeline.engine import trainer
@@ -103,15 +103,8 @@ def fair_path(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def code_repo(tmp_path: Path) -> Path:
-    """코드 커밋을 조회할 임시 저장소(`src/`·`scripts/`·`configs/`가 커밋된 상태)."""
-    root = tmp_path / "code_repo"
-    for relative in ("src/module.py", "scripts/run.py", "configs/rules.yaml"):
-        (root / relative).parent.mkdir(parents=True, exist_ok=True)
-        (root / relative).write_text("x = 1\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    git(root, "add", ".")
-    git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init")
-    return root
+    """코드 커밋을 조회할 임시 저장소(`src/`·`scripts/`·`configs/`·`requirements.txt`가 커밋된 상태)."""
+    return init_code_repo(tmp_path / "code_repo")
 
 
 @pytest.fixture

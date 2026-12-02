@@ -8,6 +8,7 @@ Colab식(`--data-archive`)과 Kaggle식(`--data-dir`에 사전 해제된 폴더)
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -16,7 +17,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from experiment_helpers import DATASETS, POOL_ID, REPO_ROOT, args_for, git, only_run_dir
+from experiment_helpers import DATASETS, POOL_ID, REPO_ROOT, args_for, clone_repo, commit_file, git, only_run_dir
 from sr_pipeline.data.prepare import pack_archive
 from sr_pipeline.engine.runtime_data import extract_data_archive, sha256_of
 
@@ -164,6 +165,112 @@ def test_dirty_run_cannot_be_resumed_and_is_rejected_before_unpacking(
 
     with pytest.warns(UserWarning), pytest.raises(ValueError, match="재개할 수 없습니다"):
         cli.main(args_for(tmp_path, fair_path, archive=archive) + ["--allow-dirty", "--resume-run-id", dirty_run_id])
+    assert not (tmp_path / "local_data").exists()
+
+
+def _code_commit(code_repo: Path) -> str:
+    return git(code_repo, "log", "-n", "1", "--format=%H", "--", "src", "scripts", "configs", "requirements.txt")
+
+
+def test_shallow_clone_is_rejected_before_unpacking_for_new_and_resumed_runs(
+    cli: ModuleType, tmp_path: Path, fair_path: Path, archive: Path, code_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--depth 1` clone은 같은 코드 커밋이어도 run_id가 달라지므로, 신규·재개·`--allow-dirty` 모두 압축을 풀기 전에 거부한다."""
+    old_run_id = f"{_code_commit(code_repo)}-baseline-s0"
+    commit_file(code_repo, "results/runs/other/summary.csv", "x\n", "results: other")
+    monkeypatch.setattr(cli, "REPO_ROOT", clone_repo(code_repo, tmp_path / "shallow", shallow=True))
+
+    for extra in ([], ["--allow-dirty"], ["--resume-run-id", old_run_id]):
+        with pytest.raises(RuntimeError, match="unshallow"):
+            cli.main(args_for(tmp_path, fair_path, archive=archive) + extra)
+
+    assert not any((tmp_path / name).exists() for name in ("local_data", "records", "ckpt"))
+    # 같은 커밋의 전체 clone이면 시작하고, run_id 접두사는 원래 저장소의 코드 커밋이다.
+    monkeypatch.setattr(cli, "REPO_ROOT", clone_repo(code_repo, tmp_path / "full", shallow=False))
+    cli.main(args_for(tmp_path, fair_path, archive=archive))
+    assert only_run_dir(tmp_path / "records").name == old_run_id
+
+
+@pytest.mark.parametrize("relative", ["src/module.py", "scripts/run.py", "configs/rules.yaml", "requirements.txt"])
+def test_resume_request_is_refused_before_unpacking_after_a_commit_in_any_tracked_path(
+    cli: ModuleType, tmp_path: Path, fair_path: Path, archive: Path, code_repo: Path, relative: str
+) -> None:
+    """코드·설정·의존성 경로에 새 커밋이 생기면 run_id가 바뀌어, 이전 run_id 재개는 압축 해제 전에 거부된다."""
+    old_run_id = f"{_code_commit(code_repo)}-baseline-s0"
+    commit_file(code_repo, "results/runs/other/summary.csv", "x\n", "results: other")  # 기록 커밋은 영향 없음
+    new_code_commit = commit_file(code_repo, relative, "x = 2\n", "change: code or dependency")
+    assert _code_commit(code_repo) == new_code_commit
+
+    with pytest.raises(ValueError, match="resume_run_id"):
+        cli.main(args_for(tmp_path, fair_path, archive=archive) + ["--resume-run-id", old_run_id])
+
+    assert not any((tmp_path / name).exists() for name in ("local_data", "records", "ckpt"))
+    # 새 run_id로는 새 실행이 시작된다.
+    cli.main(args_for(tmp_path, fair_path, archive=archive))
+    assert only_run_dir(tmp_path / "records").name == f"{new_code_commit}-baseline-s0"
+
+
+def test_uncommitted_requirements_change_is_rejected_before_unpacking_unless_allowed(
+    cli: ModuleType, tmp_path: Path, fair_path: Path, archive: Path, code_repo: Path
+) -> None:
+    code_commit = _code_commit(code_repo)
+    (code_repo / "requirements.txt").write_text("torch>=2.2\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="requirements.txt"):
+        cli.main(args_for(tmp_path, fair_path, archive=archive))
+    assert not (tmp_path / "local_data").exists()
+
+    with pytest.warns(UserWarning, match="커밋되지 않은 변경"):
+        cli.main(args_for(tmp_path, fair_path, archive=archive) + ["--allow-dirty"])
+    assert only_run_dir(tmp_path / "records").name == f"{code_commit}-dirty-baseline-s0"
+
+
+def test_run_record_commit_keeps_the_run_id_so_the_same_run_is_still_refused(
+    cli: ModuleType, tmp_path: Path, fair_path: Path, archive: Path, code_repo: Path
+) -> None:
+    """실행 기록을 커밋해 HEAD가 바뀌어도 코드가 같으면 run_id가 같아, 같은 (구성, 시드) 재실행이 거부된다."""
+    cli.main(args_for(tmp_path, fair_path, archive=archive))
+    run_dir = only_run_dir(tmp_path / "records")
+    assert run_dir.name.startswith(_code_commit(code_repo) + "-baseline-s0")
+    commit_file(code_repo, f"results/runs/{run_dir.name}/summary.csv", "x\n","results: baseline seed 0")
+    assert git(code_repo, "rev-parse", "HEAD") != _code_commit(code_repo)
+    before = {path.name: path.read_bytes() for path in run_dir.iterdir() if path.is_file()}
+
+    with pytest.raises(FileExistsError):
+        cli.main(args_for(tmp_path, fair_path, archive=archive))
+
+    assert only_run_dir(tmp_path / "records") == run_dir
+    assert {path.name: path.read_bytes() for path in run_dir.iterdir() if path.is_file()} == before
+
+
+def test_other_configs_share_the_code_commit_across_run_record_commits_and_new_code_changes_it(
+    cli: ModuleType, tmp_path: Path, fair_path: Path, archive: Path, code_repo: Path
+) -> None:
+    cli.main(args_for(tmp_path, fair_path, config="bicubic", archive=archive))
+    (first,) = [path.name for path in (tmp_path / "records").iterdir()]
+    code_commit = _code_commit(code_repo)
+    commit_file(code_repo, f"results/runs/{first}/summary.csv", "x\n","results: bicubic seed 0")
+    cli.main(args_for(tmp_path, fair_path, archive=archive))  # baseline: 기록 커밋 뒤에도 같은 코드 커밋
+    new_code_commit = commit_file(code_repo, "src/module.py", "x = 2\n","fix: code change")
+    cli.main(args_for(tmp_path, fair_path, config="bicubic", archive=archive))  # 코드가 바뀌었으니 새 run_id
+
+    names = sorted(path.name for path in (tmp_path / "records").iterdir())
+    assert names == sorted([f"{code_commit}-bicubic-s0", f"{code_commit}-baseline-s0", f"{new_code_commit}-bicubic-s0"])
+
+
+def test_resume_request_accepts_the_run_id_after_a_run_record_commit_but_not_after_a_code_commit(
+    cli: ModuleType, tmp_path: Path, fair_path: Path, archive: Path, code_repo: Path
+) -> None:
+    """재개 요청의 run_id 확인: 기록 커밋은 통과(이어서 체크포인트가 없다고 멈춤), 코드 커밋은 해제 전에 거부."""
+    old_run_id = f"{_code_commit(code_repo)}-baseline-s0"
+    commit_file(code_repo, "results/runs/other/summary.csv", "x\n","results: other")
+    with pytest.raises(FileNotFoundError, match="재개용 체크포인트"):
+        cli.main(args_for(tmp_path, fair_path, archive=archive) + ["--resume-run-id", old_run_id])
+
+    commit_file(code_repo, "src/module.py", "x = 2\n","fix: code change")
+    shutil.rmtree(tmp_path / "local_data")
+    with pytest.raises(ValueError, match="resume_run_id"):
+        cli.main(args_for(tmp_path, fair_path, archive=archive) + ["--resume-run-id", old_run_id])
     assert not (tmp_path / "local_data").exists()
 
 

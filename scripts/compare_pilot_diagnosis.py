@@ -3,7 +3,7 @@
 두 진단 출력 폴더(`run_pilot_diagnosis.py`의 `--output-dir`)를 받아 테스트셋별 비교 표
 `<output-dir>/<name>.csv`와 기록 `<output-dir>/<name>.json`(맞춘 진단 설정, 두 진단의 커밋, 이 비교의 커밋)을 쓴다.
 ADR-0004의 진단 근거는 이 표에서만 인용한다(ADR-0006).
-`src/`·`scripts/`·`configs/`에 커밋되지 않은 변경이 있으면 멈춘다(`--allow-dirty`면 커밋 뒤에 `-dirty`를 붙여 기록).
+`src/`·`scripts/`·`configs/`·`requirements.txt`에 커밋되지 않은 변경이 있으면 멈춘다(`--allow-dirty`면 커밋 뒤에 `-dirty`를 붙여 기록). 얕은 clone은 항상 거부한다.
 입력 경로는 기록하지 않는다(Public 저장소).
 """
 

@@ -50,16 +50,19 @@ def build_run_id(commit: str, config_id: str, seed: int) -> str:
 
 
 def check_git_clean(repo_root: Path, allow_dirty: bool = False) -> str:
-    """`repo_root` 저장소의 HEAD 커밋을 반환합니다.
+    """`repo_root` 저장소에서 `src/`·`scripts/`·`configs/`·`requirements.txt`를 마지막으로 바꾼 커밋(코드 커밋)을 반환합니다.
 
-    `src/`·`scripts/`·`configs/`에 커밋되지 않은 변경이 있으면 `RuntimeError`로 거부한다.
-    `allow_dirty=True`면 거부하는 대신 `"<커밋>-dirty"`를 반환해, 실행 ID만 보고도 깨끗하지 않은 실행임을 알 수 있다.
+    `HEAD`가 아니므로 실행 기록(`results/`)·문서·노트북 커밋으로 `HEAD`가 바뀌어도 코드가 같으면 같은 값이고,
+    그래서 `run_id`도 같다(끊긴 실행 재개, 같은 (구성, 시드)의 중복 실행 거부가 기록 커밋과 무관하게 동작한다).
+    `src/`·`scripts/`·`configs/`·`requirements.txt`에 커밋되지 않은 변경이 있으면 `RuntimeError`로 거부한다.
+    얕은 clone(`--depth`)은 같은 커밋이어도 `run_id`가 달라지므로 `allow_dirty`와 무관하게 `RuntimeError`로 거부한다.
+    `allow_dirty=True`면 거부하는 대신 `"<코드 커밋>-dirty"`를 반환해, 실행 ID만 보고도 깨끗하지 않은 실행임을 알 수 있다.
     파일럿 진단과 같은 규칙(`diagnosis.provenance`)을 쓴다.
     """
     commit = resolve_code_commit(repo_root, allow_dirty=allow_dirty)
     if commit.endswith(DIRTY_SUFFIX):
         warnings.warn(
-            "코드·설정에 커밋되지 않은 변경이 있는 채로 실행합니다. 이 실행의 커밋은 실제로 돈 코드와 일치하지 않습니다.",
+            "코드·설정·의존성에 커밋되지 않은 변경이 있는 채로 실행합니다. 이 실행의 커밋은 실제로 돈 코드와 일치하지 않습니다.",
             stacklevel=2,
         )
     return commit

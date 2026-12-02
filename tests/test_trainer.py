@@ -18,6 +18,7 @@ import pytest
 import torch
 import yaml
 
+from experiment_helpers import clone_repo, commit_file, init_code_repo
 from sr_pipeline.config.schema import ResolvedRunConfig, Switches, resolve_run_config
 from sr_pipeline.engine import trainer
 from sr_pipeline.engine.trainer import (
@@ -50,14 +51,7 @@ def _git(repo: Path, *args: str) -> str:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    root = tmp_path / "repo"
-    for relative in ("src/module.py", "scripts/run.py", "configs/rules.yaml"):
-        (root / relative).parent.mkdir(parents=True, exist_ok=True)
-        (root / relative).write_text("x = 1\n", encoding="utf-8")
-    _git(root.parent, "init", "-q", str(root))
-    _git(root, "add", ".")
-    _git(root, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init")
-    return root
+    return init_code_repo(tmp_path / "repo")
 
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git이 없는 환경")
@@ -67,9 +61,30 @@ def test_run_id_is_commit_config_seed() -> None:
     assert build_run_id("abc123", "AB", 2) == "abc123-AB-s2"
 
 
+def _code_commit(repo: Path) -> str:
+    """기대값을 구현과 따로 정하는 기준: `src/`·`scripts/`·`configs/`·`requirements.txt`를 마지막으로 바꾼 커밋."""
+    return _git(repo, "log", "-n", "1", "--format=%H", "--", "src", "scripts", "configs", "requirements.txt")
+
+
 @needs_git
-def test_check_git_clean_returns_head_commit(repo: Path) -> None:
-    assert check_git_clean(repo) == _git(repo, "rev-parse", "HEAD")
+def test_check_git_clean_returns_the_last_code_commit(repo: Path) -> None:
+    assert check_git_clean(repo) == _git(repo, "rev-parse", "HEAD") == _code_commit(repo)
+
+
+@needs_git
+def test_check_git_clean_rejects_uncommitted_requirements_change_unless_allowed(repo: Path) -> None:
+    (repo / "requirements.txt").write_text("torch>=2.2\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="requirements.txt"):
+        check_git_clean(repo)
+    with pytest.warns(UserWarning, match="커밋되지 않은 변경"):
+        assert check_git_clean(repo, allow_dirty=True) == _code_commit(repo) + "-dirty"
+
+
+@needs_git
+def test_check_git_clean_ignores_commits_that_only_add_run_records(repo: Path) -> None:
+    code_commit = check_git_clean(repo)
+    commit_file(repo, "results/runs/other-run/summary.csv", "x\n")
+    assert check_git_clean(repo) == code_commit == _code_commit(repo)
 
 
 @needs_git
@@ -78,7 +93,7 @@ def test_check_git_clean_rejects_uncommitted_change_unless_allowed(repo: Path) -
     with pytest.raises(RuntimeError):
         check_git_clean(repo)
     with pytest.warns(UserWarning, match="커밋되지 않은 변경"):
-        assert check_git_clean(repo, allow_dirty=True) == _git(repo, "rev-parse", "HEAD") + "-dirty"
+        assert check_git_clean(repo, allow_dirty=True) == _code_commit(repo) + "-dirty"
 
 
 # ---- 합성 데이터와 실행 조건 ----
@@ -594,7 +609,7 @@ def test_train_and_evaluate_allow_dirty_marks_the_run_id(
             allow_dirty=True,
             repo_root=repo,
         )
-    assert run_dir.name == build_run_id(_git(repo, "rev-parse", "HEAD") + "-dirty", "baseline", 0)
+    assert run_dir.name == build_run_id(_code_commit(repo) + "-dirty", "baseline", 0)
 
 
 @needs_git
@@ -654,3 +669,123 @@ def test_train_and_evaluate_resume_run_id_must_match_and_continues_the_run(
     assert call["run_meta"]["status"] == "complete"
     uninterrupted = _train(tmp_path, data_dir, run_config, "uninterrupted")
     _assert_same_weights(call["model"].state_dict(), _weights(uninterrupted))
+
+
+# ---- 실행 기록 커밋이 끼어도 코드가 같으면 run_id가 같다 (T6.2 시작 조건) ----
+
+
+@needs_git
+def test_resume_still_works_after_a_run_record_commit_changed_head(
+    tmp_path: Path, data_dir: Path, repo: Path, evaluator: FakeEvaluator
+) -> None:
+    """끊긴 사이 다른 실행 기록이 커밋돼 HEAD가 바뀌어도, 코드가 같으면 같은 run_id로 재개된다."""
+    code_commit = _code_commit(repo)
+    run_id = build_run_id(code_commit, "baseline", 0)
+    run_config = _run_config(tmp_path)
+    args = (run_config, data_dir, tmp_path / "records", tmp_path / "checkpoints")
+    with pytest.raises(ConnectionError):  # 런타임이 끊겨 2에폭까지 저장된 상황
+        train_run(*args, commit=check_git_clean(repo), clock=TickClock(fail_at_call=5))
+    other_run = build_run_id(code_commit, "bicubic", 0)
+    new_head = commit_file(repo, f"results/runs/{other_run}/summary.csv", "x\n", "results: bicubic seed 0")
+    assert new_head != code_commit and _git(repo, "rev-parse", "HEAD") == new_head
+
+    train_and_evaluate(*args, resume_run_id=run_id, repo_root=repo)
+
+    (call,) = evaluator.calls
+    assert call["run_meta"]["run_id"] == run_id and call["run_meta"]["commit"] == code_commit
+    assert call["run_meta"]["status"] == "complete"
+    uninterrupted = _train(tmp_path, data_dir, run_config, "uninterrupted")
+    _assert_same_weights(call["model"].state_dict(), _weights(uninterrupted))
+
+
+@needs_git
+@pytest.mark.parametrize("relative", ["src/module.py", "scripts/run.py", "configs/rules.yaml", "requirements.txt"])
+def test_resume_is_refused_after_a_new_code_commit(
+    tmp_path: Path, data_dir: Path, repo: Path, evaluator: FakeEvaluator, relative: str
+) -> None:
+    """끊긴 사이 `src/`·`scripts/`·`configs/`·`requirements.txt`가 새로 커밋되면 commit·run_id가 바뀌어, 이전 run_id로는 재개할 수 없다."""
+    old_commit = _code_commit(repo)
+    old_run_id = build_run_id(old_commit, "baseline", 0)
+    run_config = _run_config(tmp_path)
+    args = (run_config, data_dir, tmp_path / "records", tmp_path / "checkpoints")
+    with pytest.raises(ConnectionError):
+        train_run(*args, commit=old_commit, clock=TickClock(fail_at_call=5))
+    commit_file(repo, "results/runs/x/summary.csv", "x\n")  # 기록 커밋은 영향이 없다
+    new_commit = commit_file(repo, relative, "x = 2\n", "change: code or dependency")
+
+    assert check_git_clean(repo) == new_commit != old_commit
+    assert build_run_id(new_commit, "baseline", 0) != old_run_id
+    with pytest.raises(ValueError, match="resume_run_id"):
+        train_and_evaluate(*args, resume_run_id=old_run_id, repo_root=repo)
+    assert evaluator.calls == []  # 데이터·평가에 닿기 전에 거부된다
+
+
+@needs_git
+def test_a_finished_run_is_refused_again_after_a_run_record_commit(
+    tmp_path: Path, data_dir: Path, repo: Path, evaluator: FakeEvaluator
+) -> None:
+    """같은 (구성, 시드)를 끝낸 뒤 기록을 커밋해 HEAD가 바뀌어도, 같은 코드면 중복 실행을 시작 전에 거부한다."""
+    args = (_run_config(tmp_path, pilot=ONE_EPOCH), data_dir, tmp_path / "records", tmp_path / "checkpoints")
+    run_dir = train_and_evaluate(*args, repo_root=repo)
+    commit_file(repo, f"results/runs/{run_dir.name}/summary.csv", "x\n", "results: baseline seed 0")
+    before = {path.name: path.read_bytes() for path in run_dir.iterdir()}
+
+    with pytest.raises(FileExistsError):
+        train_and_evaluate(*args, repo_root=repo)
+
+    assert len(evaluator.calls) == 1
+    assert {path.name: path.read_bytes() for path in run_dir.iterdir()} == before
+    # 코드가 새로 커밋되면 다른 코드로 돈 별개의 실행이라 시작할 수 있고, run_id가 구분된다.
+    commit_file(repo, "src/module.py", "x = 2\n", "fix: code change")
+    second_dir = train_and_evaluate(*args, repo_root=repo)
+    assert second_dir.name != run_dir.name and second_dir.name == build_run_id(_code_commit(repo), "baseline", 0)
+
+
+# ---- 얕은 clone은 코드 커밋을 정할 수 없어 거부한다 ----
+
+
+@needs_git
+def test_train_and_evaluate_rejects_a_shallow_clone_before_training(
+    tmp_path: Path, data_dir: Path, repo: Path, evaluator: FakeEvaluator
+) -> None:
+    """같은 커밋인데 `--depth 1` clone은 run_id 접두사가 달라지므로, `allow_dirty`와 무관하게 학습 전에 거부한다."""
+    commit_file(repo, "results/runs/other/summary.csv", "x\n", "results: other")
+    shallow = clone_repo(repo, tmp_path / "shallow", shallow=True)
+    args = (_run_config(tmp_path, pilot=ONE_EPOCH), data_dir, tmp_path / "records", tmp_path / "checkpoints")
+
+    for kwargs in ({}, {"allow_dirty": True}):
+        with pytest.raises(RuntimeError, match="unshallow"):
+            train_and_evaluate(*args, repo_root=shallow, **kwargs)
+
+    assert evaluator.calls == []
+    assert not (tmp_path / "records").exists() and not (tmp_path / "checkpoints").exists()
+    # 같은 커밋의 전체 clone은 시작할 수 있다.
+    full = clone_repo(repo, tmp_path / "full", shallow=False)
+    run_dir = train_and_evaluate(*args, repo_root=full)
+    assert run_dir.name == build_run_id(_code_commit(repo), "baseline", 0)
+
+
+@needs_git
+def test_resume_is_refused_in_a_shallow_clone_and_leaves_the_checkpoint_untouched(
+    tmp_path: Path, data_dir: Path, repo: Path, evaluator: FakeEvaluator
+) -> None:
+    """끊긴 실행의 재개도 얕은 clone에서는 거부되고, 체크포인트·기록은 건드리지 않는다."""
+    run_id = build_run_id(_code_commit(repo), "baseline", 0)
+    args = (_run_config(tmp_path), data_dir, tmp_path / "records", tmp_path / "checkpoints")
+    with pytest.raises(ConnectionError):  # 런타임이 끊겨 2에폭까지 저장된 상황
+        train_run(*args, commit=check_git_clean(repo), clock=TickClock(fail_at_call=5))
+    state = tmp_path / "checkpoints" / run_id / "state.pt"
+    before = state.read_bytes()
+    commit_file(repo, "results/runs/other/summary.csv", "x\n", "results: other")
+    shallow = clone_repo(repo, tmp_path / "shallow", shallow=True)
+
+    with pytest.raises(RuntimeError, match="unshallow"):
+        train_and_evaluate(*args, resume_run_id=run_id, repo_root=shallow)
+
+    assert evaluator.calls == []
+    assert state.read_bytes() == before
+    # 전체 clone에서는 같은 run_id로 재개된다(기록 커밋만 끼었을 뿐 코드는 같다).
+    full = clone_repo(repo, tmp_path / "full", shallow=False)
+    train_and_evaluate(*args, resume_run_id=run_id, repo_root=full)
+    (call,) = evaluator.calls
+    assert call["run_meta"]["run_id"] == run_id and call["run_meta"]["status"] == "complete"
