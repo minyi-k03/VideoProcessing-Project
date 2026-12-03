@@ -1,0 +1,385 @@
+{
+  "run_ids": [
+    "623aaaff9427d78d8a3163e31aa49f29855c7a41-bicubic-s0",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-A-s0",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-A-s1",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-A-s2",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-AB-s0",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-AB-s1",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-AB-s2",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-B-s0",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-B-s1",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-B-s2",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-Bp-s0",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-Bp-s1",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-Bp-s2",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-C-s0",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-C-s1",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-C-s2",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-baseline-s0",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-baseline-s1",
+    "d4c44390f82c48b0bc88ee53c792c2dbc7ea0198-baseline-s2"
+  ],
+  "tables": [
+    "ablation.csv",
+    "ablation.md",
+    "b_pre_rgb_diagnostics.csv",
+    "b_pre_rgb_diagnostics.md",
+    "case_studies.csv",
+    "case_studies.md",
+    "per_image_seed_deltas.csv",
+    "per_image_summary.csv",
+    "progress.csv",
+    "progress.md",
+    "results.csv",
+    "results.md",
+    "seed_deltas.csv",
+    "seed_deltas.md",
+    "training_times.csv",
+    "training_times.md"
+  ],
+  "figures": [
+    "comparison_BSD100_167083_worst.png",
+    "comparison_BSD100_271035_median.png",
+    "comparison_Set14_coastguard_median.png",
+    "comparison_Set14_comic_worst.png",
+    "comparison_Set5_bird_median.png",
+    "comparison_Set5_butterfly_worst.png",
+    "comparison_Urban100_img_011_worst.png",
+    "comparison_Urban100_img_031_median.png",
+    "error_maps_BSD100_167083_worst.png",
+    "error_maps_BSD100_271035_median.png",
+    "error_maps_Set14_coastguard_median.png",
+    "error_maps_Set14_comic_worst.png",
+    "error_maps_Set5_bird_median.png",
+    "error_maps_Set5_butterfly_worst.png",
+    "error_maps_Urban100_img_011_worst.png",
+    "error_maps_Urban100_img_031_median.png",
+    "learning_curves.png",
+    "per_image_delta_distribution_BSD100.png",
+    "per_image_delta_distribution_Urban100.png"
+  ],
+  "skipped_case_study_figures": [
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "A",
+      "dataset": "BSD100",
+      "image_id": "3096",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "A",
+      "dataset": "BSD100",
+      "image_id": "167062",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "A",
+      "dataset": "Set14",
+      "image_id": "pepper",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "A",
+      "dataset": "Set14",
+      "image_id": "ppt3",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "A",
+      "dataset": "Set5",
+      "image_id": "woman",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "A",
+      "dataset": "Set5",
+      "image_id": "baby",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "A",
+      "dataset": "Urban100",
+      "image_id": "img_081",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "A",
+      "dataset": "Urban100",
+      "image_id": "img_093",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "B",
+      "dataset": "BSD100",
+      "image_id": "3096",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "B",
+      "dataset": "BSD100",
+      "image_id": "45096",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "B",
+      "dataset": "Set14",
+      "image_id": "pepper",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "B",
+      "dataset": "Set14",
+      "image_id": "bridge",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "B",
+      "dataset": "Set5",
+      "image_id": "bird",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "B",
+      "dataset": "Set5",
+      "image_id": "head",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "B",
+      "dataset": "Urban100",
+      "image_id": "img_081",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "B",
+      "dataset": "Urban100",
+      "image_id": "img_073",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "AB",
+      "dataset": "BSD100",
+      "image_id": "3096",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "AB",
+      "dataset": "BSD100",
+      "image_id": "45096",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "AB",
+      "dataset": "Set14",
+      "image_id": "pepper",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "AB",
+      "dataset": "Set14",
+      "image_id": "face",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "AB",
+      "dataset": "Set5",
+      "image_id": "bird",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "AB",
+      "dataset": "Set5",
+      "image_id": "head",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "AB",
+      "dataset": "Urban100",
+      "image_id": "img_081",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "AB",
+      "dataset": "Urban100",
+      "image_id": "img_022",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "C",
+      "dataset": "BSD100",
+      "image_id": "3096",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "C",
+      "dataset": "BSD100",
+      "image_id": "253027",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "C",
+      "dataset": "Set14",
+      "image_id": "pepper",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "C",
+      "dataset": "Set14",
+      "image_id": "baboon",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "C",
+      "dataset": "Set5",
+      "image_id": "woman",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "C",
+      "dataset": "Set5",
+      "image_id": "head",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "C",
+      "dataset": "Urban100",
+      "image_id": "img_081",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "C",
+      "dataset": "Urban100",
+      "image_id": "img_011",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "Bp",
+      "dataset": "BSD100",
+      "image_id": "3096",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "Bp",
+      "dataset": "BSD100",
+      "image_id": "148026",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "Bp",
+      "dataset": "Set14",
+      "image_id": "pepper",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "Bp",
+      "dataset": "Set14",
+      "image_id": "baboon",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "Bp",
+      "dataset": "Set5",
+      "image_id": "bird",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "Bp",
+      "dataset": "Set5",
+      "image_id": "head",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "Bp",
+      "dataset": "Urban100",
+      "image_id": "img_081",
+      "case_type": "success",
+      "reason": "--data-dir이 지정되지 않음"
+    },
+    {
+      "patch_pool_id": "div2k_x4_p96_n10000_s42_e8bc539e",
+      "config_id": "Bp",
+      "dataset": "Urban100",
+      "image_id": "img_011",
+      "case_type": "failure",
+      "reason": "--data-dir이 지정되지 않음"
+    }
+  ],
+  "case_study_figures_skipped_reason": "--data-dir이 지정되지 않아 사례 영상 비교·오차 지도 그림을 건너뛰었습니다."
+}
