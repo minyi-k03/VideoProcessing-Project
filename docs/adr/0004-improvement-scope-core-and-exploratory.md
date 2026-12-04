@@ -25,6 +25,26 @@ PDF 배점은 성능 개선폭이 15%이고, 설계·입증·시각 분석·보�
 
 승격 결정일은 처음에 11/28이었다. 정식 파이프라인(T3.6·T3.8·T3.9)과 조건 고정(T4.x)이 밀려 그날까지 핵심 Ablation을 끝낼 수 없어서, 11/26 PR #15 리뷰에서 고용민이 제안하고 차가원이 동의해 12/1~12/2로 옮겼다(정확한 날짜는 T4.2가 끝나는 시점에 정하기로 했다). 이후 PR #23 리뷰(11/29)에서 두 사람이 12/2로 합의했고, T4.2에서 12/2로 확정했다. 승격 여부는 그날 핵심 Ablation이 끝났는지와 실제 실행 기록의 실행 시간으로 판단한다. 승격 조건은 바꾸지 않았다.
 
+## 승격 결정 (T7.1)
+
+**C를 승격하지 않는다.** 차가원이 제안했고, [고용민이 PR #32에서 최종 동의했다](https://github.com/minyi-k03/VideoProcessing-Project/pull/32#issuecomment-7402673263).
+
+- 시간 조건은 충족했다. 학습 구성이 모두 완료된 집계에서 가장 느린 실행은 AB의 시드 0이며, 학습 시간은 30분 한도 이내다. 실행 ID와 시간은 [학습 시간 표](../../results/aggregated/tables/training_times.csv)에 있다.
+- 12/2까지 핵심 Ablation이 완료됐다는 근거는 확인되지 않았다. 차가원 담당 실행 기록의 첫 커밋과 [PR #29의 main 병합](https://github.com/minyi-k03/VideoProcessing-Project/pull/29)은 12/3이다. 커밋·병합 시각은 Git 이력에 남아 있고, 실행별 학습 종료 시각은 `train_log.json`에 없다.
+
+T7.2는 +C 단독 구성의 결과와 원인 분석으로 완료한다.
+
+## C 단독 결과와 원인 분석 (T7.2)
+
+같은 시드의 +C와 베이스라인을 비교했다. [결과 표](../../results/aggregated/tables/results.csv)와 [시드별 Δ](../../results/aggregated/tables/seed_deltas.csv)의 `config_id=C` 행에서 지표와 실행 ID를 확인할 수 있다.
+
+- **복원 오차**는 일관되게 줄었다. 네 테스트셋 모두 PSNR(Y)·PSNR(RGB)·에지 PSNR·SSIM(Y)의 Δ가 모든 시드에서 양수였다. 영상별 PSNR(Y)도 대부분 개선됐다. Urban100에는 Δ가 음수인 영상이 있어 테스트셋 평균만으로 개별 영상의 효과를 판단할 수 없다. [영상별 평균 Δ](../../results/aggregated/tables/per_image_summary.csv)
+- **학습 곡선**에서 +C는 첫 에폭부터 베이스라인보다 손실이 낮았고 종료 시점에도 그 차이가 남았다. 두 구성은 같은 RGB L1 손실을 쓴다. Bicubic 경로가 밝기와 큰 구조의 근삿값을 먼저 제공하면 네트워크가 그 위의 잔차를 학습하므로, 초기 오차가 낮은 방향과 맞는다. 에폭별 학습 손실은 초기 가중치의 검증 성능이나 목표 품질까지의 도달 시간을 직접 재는 값이 아니다. [학습 곡선](../../results/aggregated/figures/learning_curves.png) · [전역 잔차 구현](../../src/sr_pipeline/models/espcn.py)
+- **사례 영상**에서 Urban100 `img_081`의 +C PSNR(Y) Δ는 시드 0 +1.261 dB, 3개 시드 평균 +0.634 dB였다. `img_011`은 시드 0 −0.017 dB, 3개 시드 평균 −0.023 dB로 하락 폭이 거의 0이었다. 두 영상의 시드 0 오차 지도에서 베이스라인과 +C 사이에 눈에 띄는 구조 차이는 확인하기 어렵다. 사례 순위는 3개 시드 평균으로 정했다. [영상별 시드 Δ](../../results/aggregated/tables/per_image_seed_deltas.csv) · [사례 선정 표](../../results/aggregated/tables/case_studies.csv) · [img_081 오차 지도](https://github.com/minyi-k03/VideoProcessing-Project/blob/b82c7b1258cfaccc4687dbf37073542288fd5641/results/aggregated/figures/case_study_error_maps_C_Urban100_img_081_success.png) · [img_011 오차 지도](https://github.com/minyi-k03/VideoProcessing-Project/blob/b82c7b1258cfaccc4687dbf37073542288fd5641/results/aggregated/figures/case_study_error_maps_C_Urban100_img_011_failure.png)
+- **지각 지표**에서 LPIPS는 작을수록 좋다. 네 테스트셋 모두 +C의 LPIPS는 시드 0에서만 개선됐고(Δ 음수), 시드 1·2에서는 악화됐다(Δ 양수). 3개 시드 평균 Δ도 네 테스트셋 모두 양수였다. 사례 그림은 모두 시드 0이므로 그림에서 보이는 지각 품질을 다른 시드까지 일반화하기 어렵다. PSNR 상승과 함께 지각 품질도 일관되게 개선됐다는 근거는 없다. [결과 표](../../results/aggregated/tables/results.csv) · [시드별 Δ](../../results/aggregated/tables/seed_deltas.csv)
+
+공정 비교에서 전역 잔차를 켰을 때의 차이는 확인했다. 밝기·큰 구조의 재학습 부담이 줄었다는 해석은 학습 곡선과 맞지만, 본 실행의 평탄 영역 PSNR과 저·고주파 대역 에너지 비는 여기서 재측정하지 않았다. 평균 밝기(DC) 오차와 저주파 대비 오차의 기여는 구분되지 않는다. 본 실행 베이스라인과 Bicubic 하한의 진단 비교는 T6.3에서 별도로 확인한다.
+
 ## 진단 결과 (T3.1, 11/26)
 
 파일럿 베이스라인 진단(`results/pilot/`)을 같은 진단 설정의 Bicubic 하한 진단(`results/pilot/bicubic/`)과 영상 단위로 맞대어 비교했다. 비교 표는 `results/pilot/baseline_vs_bicubic.csv`, 맞춘 진단 설정과 입력 진단의 커밋은 `baseline_vs_bicubic.json`에 있다(`scripts/compare_pilot_diagnosis.py`로 생성). ADR-0006에 따라 수치는 이 표에서만 인용하고 여기에는 방향만 적는다.
