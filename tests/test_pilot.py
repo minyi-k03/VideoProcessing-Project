@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -625,3 +626,213 @@ def test_bicubic_cli_rejects_scale_mismatch_before_writing(tmp_path: Path) -> No
 
     assert not sr_dir.exists()
 
+
+
+def test_generate_sr_results_records_generation_commit_only_when_given(data_dir: Path, tmp_path: Path) -> None:
+    _write_testsets(data_dir, ("SetA",), ((16, 16),))
+    checkpoint = tmp_path / "pilot.pth"
+    train_pilot_baseline(data_dir, checkpoint, **TRAIN_KWARGS)
+
+    generate_sr_results(
+        checkpoint, data_dir / "testsets", tmp_path / "with_commit", ["SetA"], device="cpu", generation_commit=COMMIT
+    )
+    generate_sr_results(checkpoint, data_dir / "testsets", tmp_path / "without_commit", ["SetA"], device="cpu")
+
+    record = json.loads((tmp_path / "with_commit" / "sr_generation_settings.json").read_text(encoding="utf-8"))
+    assert record == {"commit": COMMIT}
+    assert not (tmp_path / "without_commit" / "sr_generation_settings.json").exists()
+
+
+def _load_checkpoint_sr_cli(resolver=None):
+    """`resolver(allow_dirty=...)`로 코드 커밋 조회를 바꿔 끼운다(기본: 항상 `COMMIT`). 넘어온 인자는 `commit_calls`에 쌓인다."""
+    path = REPO_ROOT / "scripts" / "generate_pilot_sr.py"
+    spec = importlib.util.spec_from_file_location("generate_pilot_sr", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.commit_calls = []
+
+    def resolve_code_commit(repo_root, *, allow_dirty):
+        module.commit_calls.append({"allow_dirty": allow_dirty})
+        return COMMIT if resolver is None else resolver(allow_dirty=allow_dirty)
+
+    module.resolve_code_commit = resolve_code_commit
+    return module
+
+
+def _checkpoint_sr_args(data_dir: Path, checkpoint: Path, sr_dir: Path) -> list[str]:
+    return [
+        "--data-dir", str(data_dir),
+        "--checkpoint-path", str(checkpoint),
+        "--sr-dir", str(sr_dir),
+        "--device", "cpu",
+        "--fair-comparison-config", str(REPO_FAIR_COMPARISON),
+    ]
+
+
+def test_checkpoint_sr_cli_writes_sr_results_matching_the_model_without_printing_paths(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with REPO_FAIR_COMPARISON.open(encoding="utf-8") as file:
+        dataset_names = tuple(yaml.safe_load(file)["fixed_rules"]["datasets"])
+    _write_testsets(data_dir, dataset_names, ((16, 16),))
+    torch.manual_seed(0)
+    model = ESPCN().eval()
+    checkpoint = tmp_path / "weights.pt"
+    torch.save(model.state_dict(), checkpoint)
+    sr_dir = tmp_path / "sr"
+
+    _load_checkpoint_sr_cli().main(_checkpoint_sr_args(data_dir, checkpoint, sr_dir))
+
+    for name in dataset_names:
+        with Image.open(data_dir / "testsets" / name / "LR" / "img0.png") as lr_image:
+            lr = torch.from_numpy(np.array(lr_image.convert("RGB"))).permute(2, 0, 1)[None].float() / 255.0
+        with torch.no_grad():
+            expected = quantize_and_shave(model(lr), border=0)
+        expected_u8 = (expected * 255.0).round().to(torch.uint8)[0].permute(1, 2, 0).numpy()
+        with Image.open(sr_dir / name / "img0.png") as sr_image:
+            assert np.array_equal(np.array(sr_image), expected_u8)
+    record = json.loads((sr_dir / "sr_generation_settings.json").read_text(encoding="utf-8"))
+    assert record == {"commit": COMMIT}
+    captured = capsys.readouterr()
+    for path in (tmp_path, data_dir):
+        assert str(path) not in captured.out
+        assert str(path) not in captured.err
+
+
+def test_checkpoint_sr_cli_rejects_missing_checkpoint_before_writing(data_dir: Path, tmp_path: Path) -> None:
+    with REPO_FAIR_COMPARISON.open(encoding="utf-8") as file:
+        dataset_names = tuple(yaml.safe_load(file)["fixed_rules"]["datasets"])
+    _write_testsets(data_dir, dataset_names, ((16, 16),))
+    sr_dir = tmp_path / "sr"
+
+    with pytest.raises(FileNotFoundError):
+        _load_checkpoint_sr_cli().main(_checkpoint_sr_args(data_dir, tmp_path / "missing.pt", sr_dir))
+
+    assert not sr_dir.exists()
+
+
+def test_checkpoint_sr_cli_refuses_existing_sr_dir(data_dir: Path, tmp_path: Path) -> None:
+    with REPO_FAIR_COMPARISON.open(encoding="utf-8") as file:
+        dataset_names = tuple(yaml.safe_load(file)["fixed_rules"]["datasets"])
+    _write_testsets(data_dir, dataset_names, ((16, 16),))
+    checkpoint = tmp_path / "weights.pt"
+    torch.save(ESPCN().state_dict(), checkpoint)
+    sr_dir = tmp_path / "sr"
+    sr_dir.mkdir()
+    (sr_dir / "old.txt").write_text("old", encoding="utf-8")
+
+    with pytest.raises(FileExistsError):
+        _load_checkpoint_sr_cli().main(_checkpoint_sr_args(data_dir, checkpoint, sr_dir))
+
+    assert [path.name for path in sr_dir.iterdir()] == ["old.txt"]
+
+
+def _write_repo_testsets(data_dir: Path) -> tuple[str, ...]:
+    with REPO_FAIR_COMPARISON.open(encoding="utf-8") as file:
+        dataset_names = tuple(yaml.safe_load(file)["fixed_rules"]["datasets"])
+    _write_testsets(data_dir, dataset_names, ((16, 16),))
+    return dataset_names
+
+
+def _save_baseline_checkpoint(tmp_path: Path) -> Path:
+    checkpoint = tmp_path / "weights.pt"
+    torch.save(ESPCN().state_dict(), checkpoint)
+    return checkpoint
+
+
+def test_checkpoint_sr_cli_rejects_b_family_weights_before_writing(data_dir: Path, tmp_path: Path) -> None:
+    """B 계열 가중치(입출력 채널 수가 다름)는 `ESPCN()`에 로드되지 않아 SR 폴더도 임시 폴더도 남기지 않는다."""
+    _write_repo_testsets(data_dir)
+    checkpoint = tmp_path / "weights_b.pt"
+    torch.save(ESPCN(use_y_channel=True).state_dict(), checkpoint)
+    sr_dir = tmp_path / "sr"
+
+    with pytest.raises(RuntimeError):
+        _load_checkpoint_sr_cli().main(_checkpoint_sr_args(data_dir, checkpoint, sr_dir))
+
+    assert not sr_dir.exists()
+    assert not list(tmp_path.glob("sr.partial-*"))
+
+
+def test_checkpoint_sr_cli_stops_before_writing_when_code_is_dirty(data_dir: Path, tmp_path: Path) -> None:
+    _write_repo_testsets(data_dir)
+    checkpoint = _save_baseline_checkpoint(tmp_path)
+    sr_dir = tmp_path / "sr"
+
+    def dirty(*, allow_dirty):
+        raise RuntimeError("커밋되지 않은 변경이 있습니다.")
+
+    cli = _load_checkpoint_sr_cli(dirty)
+    with pytest.raises(SystemExit, match="SR 생성을 시작하지 않았습니다"):
+        cli.main(_checkpoint_sr_args(data_dir, checkpoint, sr_dir))
+
+    assert cli.commit_calls == [{"allow_dirty": False}]
+    assert not sr_dir.exists()
+
+
+def test_checkpoint_sr_cli_allow_dirty_is_passed_through_and_recorded(data_dir: Path, tmp_path: Path) -> None:
+    _write_repo_testsets(data_dir)
+    checkpoint = _save_baseline_checkpoint(tmp_path)
+    sr_dir = tmp_path / "sr"
+    cli = _load_checkpoint_sr_cli(lambda *, allow_dirty: f"{COMMIT}-dirty" if allow_dirty else COMMIT)
+
+    cli.main([*_checkpoint_sr_args(data_dir, checkpoint, sr_dir), "--allow-dirty"])
+
+    assert cli.commit_calls == [{"allow_dirty": True}]
+    record = json.loads((sr_dir / "sr_generation_settings.json").read_text(encoding="utf-8"))
+    assert record == {"commit": f"{COMMIT}-dirty"}
+
+
+@pytest.mark.parametrize("scale", [2, "4", None])
+def test_checkpoint_sr_cli_rejects_scale_mismatch_before_writing(
+    data_dir: Path, tmp_path: Path, scale: object
+) -> None:
+    _write_testsets(data_dir, ("Set5",), ((16, 16),))
+    checkpoint = _save_baseline_checkpoint(tmp_path)
+    config = tmp_path / "fair.yaml"
+    config.write_text(yaml.safe_dump({"fixed_rules": {"scale": scale, "datasets": ["Set5"]}}), encoding="utf-8")
+    sr_dir = tmp_path / "sr"
+
+    with pytest.raises(ValueError, match=r"fixed_rules\.scale"):
+        _load_checkpoint_sr_cli().main([
+            "--data-dir", str(data_dir), "--checkpoint-path", str(checkpoint), "--sr-dir", str(sr_dir),
+            "--device", "cpu", "--fair-comparison-config", str(config),
+        ])
+
+    assert not sr_dir.exists()
+
+
+def test_checkpoint_sr_cli_rejects_missing_testset_lr_folder_before_writing(data_dir: Path, tmp_path: Path) -> None:
+    dataset_names = _write_repo_testsets(data_dir)
+    shutil.rmtree(data_dir / "testsets" / dataset_names[-1] / "LR")
+    checkpoint = _save_baseline_checkpoint(tmp_path)
+    sr_dir = tmp_path / "sr"
+
+    with pytest.raises(ValueError, match="LR"):
+        _load_checkpoint_sr_cli().main(_checkpoint_sr_args(data_dir, checkpoint, sr_dir))
+
+    assert not sr_dir.exists()
+    assert not list(tmp_path.glob("sr.partial-*"))
+
+
+def test_checkpoint_sr_cli_default_config_does_not_depend_on_cwd(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--fair-comparison-config`를 생략하면 저장소의 설정 파일을 쓴다(작업 디렉터리와 무관)."""
+    dataset_names = _write_repo_testsets(data_dir)
+    checkpoint = _save_baseline_checkpoint(tmp_path)
+    sr_dir = tmp_path / "sr"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    cli = _load_checkpoint_sr_cli()
+
+    default_config = cli.parse_args(
+        ["--data-dir", str(data_dir), "--checkpoint-path", str(checkpoint), "--sr-dir", str(sr_dir)]
+    ).fair_comparison_config
+    assert default_config == REPO_FAIR_COMPARISON
+
+    cli.main(["--data-dir", str(data_dir), "--checkpoint-path", str(checkpoint), "--sr-dir", str(sr_dir), "--device", "cpu"])
+
+    for name in dataset_names:
+        assert (sr_dir / name / "img0.png").is_file()
