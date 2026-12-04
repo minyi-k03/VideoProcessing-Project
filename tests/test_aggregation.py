@@ -1165,6 +1165,60 @@ class TestExportReportAssets:
         assert "seed=0 delta=+1.000 dB" in b0_title
         assert "mean delta=+2.000 dB" in b0_title
 
+    def test_case_study_panel_labels_show_config_and_seed_but_not_run_ids(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import numpy as np
+        import torch
+        from PIL import Image
+        import sr_pipeline.reporting.aggregate as agg_mod
+        from sr_pipeline.data.prepare import prepare_testsets
+        from sr_pipeline.models.espcn import ESPCN
+
+        runs_dir = tmp_path / "runs"
+        out_dir = tmp_path / "aggregated"
+        for cfg, val in (("baseline", 30.0), ("A", 31.0)):
+            run_id = f"c0-{cfg}-s0"
+            run_dir = runs_dir / run_id
+            run_dir.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame([_row(cfg, 0, val, dataset="BSD100")], columns=SUMMARY_COLUMNS).to_csv(
+                run_dir / "summary.csv", index=False
+            )
+            per_img = [
+                {"run_id": run_id, "dataset": "BSD100", "image_id": img, "psnr_y": val if img == "b0" else 30.0,
+                 "ssim_y": 0.9, "psnr_rgb": 28.0, "edge_psnr": 25.0, "lpips": 0.1}
+                for img in ("b0", "b1")
+            ]
+            pd.DataFrame(per_img, columns=PER_IMAGE_COLUMNS).to_csv(run_dir / "per_image.csv", index=False)
+            ckpt_dir = tmp_path / "ckpts" / run_id
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            torch.save(ESPCN().state_dict(), ckpt_dir / "weights.pt")
+
+        hr_root = tmp_path / "hr_src"
+        (hr_root / "BSD100").mkdir(parents=True)
+        for img_id in ("b0", "b1"):
+            Image.fromarray(np.full((32, 32, 3), 120, dtype=np.uint8)).save(hr_root / "BSD100" / f"{img_id}.png")
+        data_dir = tmp_path / "data"
+        prepare_testsets(hr_root, data_dir, 4, ["BSD100"], "bicubic", "matlab_imresize_antialias")
+
+        captured_labels: list[list[str]] = []
+        orig_render = agg_mod._render_multi_config_panels
+
+        def _spy_render(*args, **kwargs):
+            captured_labels.append([panel.label for panel in args[0]])
+            return orig_render(*args, **kwargs)
+
+        monkeypatch.setattr(agg_mod, "_render_multi_config_panels", _spy_render)
+        manifest = export_report_assets(runs_dir, out_dir, data_dir=data_dir, checkpoint_dir=tmp_path / "ckpts")
+
+        assert captured_labels, "사례 그림이 하나도 만들어지지 않았습니다."
+        for labels in captured_labels:
+            assert labels == ["bicubic", "baseline\n(seed 0)", "A\n(seed 0)"]
+        # 실행 ID는 그림이 아니라 manifest에서 추적한다(ADR-0006).
+        b0_rec = [r for r in manifest["case_study_figures"] if r["image_id"] == "b0"][0]
+        assert b0_rec["run_id"] == "c0-A-s0"
+        assert b0_rec["baseline_run_id"] == "c0-baseline-s0"
+
     def test_distribution_win_fraction_includes_infinite_deltas(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         from sr_pipeline.reporting.aggregate import _plot_per_image_delta_distributions
 

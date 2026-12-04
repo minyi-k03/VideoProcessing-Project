@@ -17,6 +17,7 @@ import json
 import math
 import shutil
 import tempfile
+import textwrap
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -1176,6 +1177,16 @@ def _image_to_shaved_tensor(img: np.ndarray, shave_border: int) -> Any:
     return tensor
 
 
+_TITLE_CHARS_PER_COLUMN = 20  # 열 하나(약 2.6인치)에 들어가는 제목 글자 수의 대략값
+_TITLE_MIN_CHARS = 30
+
+
+def _set_figure_title(fig: Any, title: str, n_cols: int) -> None:
+    """그림 폭에 맞춰 전체 제목을 줄바꿈하고, 서브플롯 제목 위(그림 맨 위)에 둔다."""
+    wrapped = textwrap.fill(title, width=max(_TITLE_MIN_CHARS, _TITLE_CHARS_PER_COLUMN * n_cols))
+    fig.suptitle(wrapped, fontsize=10, y=1.0, va="bottom")
+
+
 def _render_multi_config_panels(
     panels: list[_ComparisonPanel],
     hr_rgb: np.ndarray,
@@ -1208,7 +1219,7 @@ def _render_multi_config_panels(
         axes[1, -1].imshow(hr_roi)
         axes[1, -1].set_title("HR ROI", fontsize=8)
         axes[1, -1].axis("off")
-    fig.suptitle(title, fontsize=10)
+    _set_figure_title(fig, title, n_cols)
     fig.savefig(comparison_path, dpi=120, bbox_inches="tight")
     plt.close(fig)
 
@@ -1230,7 +1241,7 @@ def _render_multi_config_panels(
         axes[0, col].axis("off")
     if last_im is not None:
         fig.colorbar(last_im, ax=axes[0, :].tolist(), label="|Y_SR - Y_HR| (8-bit)", shrink=0.85)
-    fig.suptitle(f"{title} (Y Error Maps)", fontsize=10)
+    _set_figure_title(fig, f"{title} (Y Error Maps)", len(err_maps))
     fig.savefig(error_maps_path, dpi=120, bbox_inches="tight")
     plt.close(fig)
 
@@ -1475,8 +1486,9 @@ def _render_case_study_figures(
             target_u8 = _display_u8(target_model(lr))
             panels: list[_ComparisonPanel] = [
                 _ComparisonPanel("bicubic", bic_u8, _zoom(bic_u8)),
-                _ComparisonPanel(f"{BASELINE_CONFIG_ID}\n({baseline_run_id})", base_u8, _zoom(base_u8)),
-                _ComparisonPanel(f"{cfg}\n({target_run_id})", target_u8, _zoom(target_u8)),
+                # 실행 ID는 길어 이웃 패널 제목과 겹치므로 그림에는 구성·시드만 쓰고 manifest.json에서 추적한다.
+                _ComparisonPanel(f"{BASELINE_CONFIG_ID}\n(seed {seed_val})", base_u8, _zoom(base_u8)),
+                _ComparisonPanel(f"{cfg}\n(seed {seed_val})", target_u8, _zoom(target_u8)),
             ]
 
         pool_prefix = f"{pool}_" if multi_pool else ""
