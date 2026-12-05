@@ -240,9 +240,27 @@ class TestCheckTraceability:
         assert any(p.startswith("results.csv:2:") for p in problems)
 
     def _add_case_study_figure(self, aggregated: Path, **overrides: object) -> None:
-        """`case_studies.csv` 첫 사례로 manifest 사례 그림 항목과 빈 그림 파일을 만든다."""
+        """`case_studies.csv` 첫 사례(시드 0 쌍)로 manifest 사례 그림 항목과 빈 그림 파일을 만든다.
+
+        `seed_delta`는 집계가 쓰는 것과 같은 출처인 `per_image_seed_deltas.csv`의 해당 행 Δ다.
+        """
         with (aggregated / "tables" / "case_studies.csv").open(encoding="utf-8") as f:
             case = next(csv.DictReader(f))
+        with (aggregated / "tables" / "per_image_seed_deltas.csv").open(
+            encoding="utf-8"
+        ) as f:
+            seed_row = next(
+                r
+                for r in csv.DictReader(f)
+                if (r["config_id"], r["dataset"], r["image_id"], r["metric"], r["seed"])
+                == (
+                    case["config_id"],
+                    case["dataset"],
+                    case["image_id"],
+                    case["metric"],
+                    "0",
+                )
+            )
         entry: dict[str, object] = {
             "comparison_figure": "case_comparison.png",
             "error_maps_figure": "case_error_maps.png",
@@ -252,10 +270,10 @@ class TestCheckTraceability:
             "image_id": case["image_id"],
             "case_type": case["case_type"],
             "seed": 0,
-            "seed_delta": 0.1,
+            "seed_delta": float(seed_row["delta"]),
             "mean_delta": float(case["mean_delta"]),
-            "run_id": f"c0-{case['config_id']}-s0",
-            "baseline_run_id": "c0-baseline-s0",
+            "run_id": seed_row["run_id"],
+            "baseline_run_id": seed_row["baseline_run_id"],
         }
         entry.update(overrides)
         manifest = _manifest(aggregated)
@@ -279,6 +297,45 @@ class TestCheckTraceability:
         self._add_case_study_figure(aggregated, mean_delta=9.99)
         problems = check_traceability(aggregated, runs_dir)
         assert any("mean_delta" in p for p in problems)
+
+    def test_reports_case_study_figure_seed_delta_mismatch(
+        self, snapshot: tuple[Path, Path]
+    ) -> None:
+        aggregated, runs_dir = snapshot
+        self._add_case_study_figure(aggregated, seed_delta=99.0)
+        problems = check_traceability(aggregated, runs_dir)
+        assert any("seed_delta" in p for p in problems)
+
+    @pytest.mark.parametrize(
+        ("table", "cleared_column"),
+        [
+            ("seed_deltas.csv", "baseline_run_id"),
+            ("seed_deltas.csv", "run_id"),
+            ("per_image_seed_deltas.csv", "baseline_run_id"),
+            ("results.csv", "baseline_run_ids"),
+            ("case_studies.csv", "baseline_run_ids"),
+            ("ablation.csv", "reference_run_ids"),
+        ],
+    )
+    def test_reports_delta_row_missing_one_side_of_run_ids(
+        self, snapshot: tuple[Path, Path], table: str, cleared_column: str
+    ) -> None:
+        aggregated, runs_dir = snapshot
+        edited: list[int] = []
+
+        def edit(rows: list[list[str]]) -> None:
+            header = rows[0]
+            delta_col = header.index("delta" if "delta" in header else "mean_delta")
+            for line_no, values in enumerate(rows[1:], start=2):
+                if values[delta_col].strip() and values[header.index(cleared_column)]:
+                    values[header.index(cleared_column)] = ""  # Δ는 그대로 둔다
+                    edited.append(line_no)
+                    return
+
+        _rewrite_csv(aggregated / "tables" / table, edit)
+        assert edited, f"{table}에 Δ가 있는 행이 없습니다"
+        problems = check_traceability(aggregated, runs_dir)
+        assert any(p.startswith(f"{table}:{edited[0]}:") for p in problems)
 
     def test_reports_case_study_figure_run_of_wrong_seed(
         self, snapshot: tuple[Path, Path]

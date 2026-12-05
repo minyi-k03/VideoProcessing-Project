@@ -33,6 +33,14 @@ _RUN_ID_CONFIG_COLUMN = {
 }
 # 행의 `seed`와 같아야 하는 단일 실행 ID 열(시드 쌍 비교 행).
 _SEEDED_RUN_ID_COLUMNS = ("run_id", "baseline_run_id")
+# Δ(대상 − 기준) 값 열. 이 중 하나라도 값이 있는 행은 대상·기준 실행 ID가 모두 있어야 한다.
+_DELTA_COLUMNS = ("delta", "mean_delta", "std_delta", "seed_delta_std")
+# (대상 쪽 실행 ID 열, 기준 쪽 실행 ID 열). 각 쪽에서 표에 있는 열이 하나 이상인 쌍만 적용한다.
+_DELTA_RUN_ID_PAIRS = (
+    (("run_id",), ("baseline_run_id",)),
+    (("run_ids", "incomplete_run_ids"), ("baseline_run_ids",)),
+    (("target_run_ids",), ("reference_run_ids",)),
+)
 
 
 def _is_run_id_column(name: str) -> bool:
@@ -156,7 +164,56 @@ def _check_table_rows(
                     )
         if not has_run_id and not _is_unmeasured_row(row):
             problems.append(f"{where}: 실행 ID가 없는 행입니다")
+        problems += _check_delta_row_sides(where, header, row)
     return problems
+
+
+def _check_delta_row_sides(
+    where: str, header: Sequence[str], row: dict[str, str]
+) -> list[str]:
+    """Δ 값이 있는 행에서 대상 쪽과 기준 쪽 실행 ID가 모두 있는지 확인한다."""
+    if not any(
+        _parse_float(row.get(col, "").strip()) is not None for col in _DELTA_COLUMNS
+    ):
+        return []
+    problems: list[str] = []
+    for target_columns, reference_columns in _DELTA_RUN_ID_PAIRS:
+        present_target = [col for col in target_columns if col in header]
+        present_reference = [col for col in reference_columns if col in header]
+        if not present_target or not present_reference:
+            continue
+        for side, columns in (("대상", present_target), ("기준", present_reference)):
+            if not any(_split_run_ids(row.get(col, "")) for col in columns):
+                problems.append(
+                    f"{where}: Δ가 있는 행에 {side} 실행 ID({'·'.join(columns)})가 없습니다"
+                )
+    return problems
+
+
+# `per_image_seed_deltas.csv`에서 시드별 Δ 한 행을 가리키는 열.
+_SEED_DELTA_KEYS = (
+    "patch_pool_id", "dataset", "config_id", "image_id", "metric", "seed", "run_id", "baseline_run_id",
+)  # fmt: skip
+
+
+def _read_dict_rows(path: Path) -> list[dict[str, str]]:
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def _check_delta_value(
+    where: str, name: str, value: object, source_value: str | None, source: str
+) -> list[str]:
+    """manifest의 Δ 값이 출처 표의 값과 같은지(허용 오차 1e-9) 확인한다."""
+    if source_value is None:
+        return [f"{where}: {name}에 대응하는 행이 {source}에 없습니다"]
+    if _parse_float(str(value)) is None or not _cells_match(
+        source_value, str(value), 1e-9, 1e-12
+    ):
+        return [f"{where}: {name}({value})가 {source} 값({source_value})과 다릅니다"]
+    return []
 
 
 def _check_case_study_figures(
@@ -167,11 +224,13 @@ def _check_case_study_figures(
 ) -> list[str]:
     problems: list[str] = []
     figure_set = set(manifest.get("figures", []))
-    case_path = aggregated_dir / "tables" / "case_studies.csv"
-    case_rows: list[dict[str, str]] = []
-    if case_path.is_file():
-        with case_path.open(encoding="utf-8", newline="") as f:
-            case_rows = list(csv.DictReader(f))
+    case_rows = _read_dict_rows(aggregated_dir / "tables" / "case_studies.csv")
+    seed_deltas = {
+        tuple(r.get(k, "") for k in _SEED_DELTA_KEYS): r.get("delta", "")
+        for r in _read_dict_rows(
+            aggregated_dir / "tables" / "per_image_seed_deltas.csv"
+        )
+    }
     for i, entry in enumerate(manifest.get("case_study_figures", [])):
         where = f"case_study_figures[{i}]"
         for key, config_id in (
@@ -200,29 +259,34 @@ def _check_case_study_figures(
                 or not (aggregated_dir / "figures" / str(name)).is_file()
             ):
                 problems.append(f"{where}.{key} 그림이 없습니다: {name}")
+        if "mean_delta" not in entry and "seed_delta" not in entry:
+            continue
+        keys = ("patch_pool_id", "config_id", "dataset", "image_id", "case_type")
+        matches = [
+            r for r in case_rows if all(r.get(k) == str(entry.get(k)) for k in keys)
+        ]
+        if len(matches) != 1:
+            problems.append(
+                f"{where}: case_studies.csv에서 대응하는 사례 행을 하나로 찾을 수 없습니다"
+            )
+            continue
+        case = matches[0]
         if "mean_delta" in entry:
-            keys = ("patch_pool_id", "config_id", "dataset", "image_id", "case_type")
-            matches = [
-                r for r in case_rows if all(r.get(k) == str(entry.get(k)) for k in keys)
-            ]
-            mean_delta = _parse_float(str(entry["mean_delta"]))
-            if len(matches) != 1:
-                problems.append(
-                    f"{where}: case_studies.csv에서 대응하는 사례 행을 하나로 찾을 수 없습니다"
-                )
-            elif (
-                not _cells_match(
-                    matches[0].get("mean_delta", ""),
-                    str(entry["mean_delta"]),
-                    1e-9,
-                    1e-12,
-                )
-                or mean_delta is None
-            ):
-                problems.append(
-                    f"{where}: mean_delta({entry['mean_delta']})가 case_studies.csv 값"
-                    f"({matches[0].get('mean_delta')})과 다릅니다"
-                )
+            problems += _check_delta_value(
+                where, "mean_delta", entry["mean_delta"], case.get("mean_delta"),
+                "case_studies.csv",
+            )  # fmt: skip
+        if "seed_delta" in entry:
+            key = (
+                str(entry.get("patch_pool_id")), str(entry.get("dataset")),
+                str(entry.get("config_id")), str(entry.get("image_id")),
+                case.get("metric", ""), str(entry.get("seed")),
+                str(entry.get("run_id")), str(entry.get("baseline_run_id")),
+            )  # fmt: skip
+            problems += _check_delta_value(
+                where, "seed_delta", entry["seed_delta"], seed_deltas.get(key),
+                "per_image_seed_deltas.csv(같은 영상·지표·시드·실행 ID 쌍)",
+            )  # fmt: skip
     return problems
 
 
@@ -237,8 +301,12 @@ def check_traceability(aggregated_dir: Path, runs_dir: Path) -> list[str]:
       `baseline`)·패치 풀과 같고, 단일 실행 ID 열(`run_id`·`baseline_run_id`)은 행의 `seed`와도 같다.
     - 모든 행에 실행 ID가 하나 이상 있다. 예외는 기여 실행 수 열(`complete_count`·`n_paired_seeds`·`n_seeds`)이
       0이고 실행 수 외의 수치가 없는 행뿐이다(미승격 구성처럼 측정값이 없는 행).
+    - Δ 값(`delta`·`mean_delta`·`std_delta`·`seed_delta_std`)이 있는 행은 대상 쪽(`run_id`, `run_ids`·
+      `incomplete_run_ids`, `target_run_ids`)과 기준 쪽(`baseline_run_id`, `baseline_run_ids`, `reference_run_ids`)
+      실행 ID가 모두 있다.
     - `case_study_figures`의 실행 ID가 `manifest`에 있고 항목의 구성·시드·패치 풀과 맞으며, 그림 파일이 있고,
-      `mean_delta`가 `case_studies.csv`의 같은 사례 값과 같다.
+      `mean_delta`가 `case_studies.csv`의 같은 사례 값과, `seed_delta`가 `per_image_seed_deltas.csv`의 같은 영상·
+      지표·시드·실행 ID 쌍의 Δ와 같다.
 
     `.md` 표는 같은 집계에서 CSV와 함께 만들어지므로 여기서는 보지 않는다. `.md`·CSV가 실행 기록에서 나온
     그대로인지는 `compare_tables`(재생성 대조)로 확인한다.
