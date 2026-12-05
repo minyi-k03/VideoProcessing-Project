@@ -1,0 +1,13 @@
+{
+  "edge_top_q": 20.0,
+  "shave_border": 4,
+  "datasets": [
+    "Set5",
+    "Set14",
+    "BSD100",
+    "Urban100"
+  ],
+  "model_diagnosis_commit": "ca35f61b71516f7cc26696c50617c8ccb0e2a49a",
+  "reference_diagnosis_commit": "a6d540900b7a4632a04cba4f249b6f0f09789b31",
+  "commit": "ca35f61b71516f7cc26696c50617c8ccb0e2a49a"
+}

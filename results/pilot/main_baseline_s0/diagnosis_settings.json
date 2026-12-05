@@ -1,0 +1,13 @@
+{
+  "edge_top_q": 20.0,
+  "edge_top_q_source": "fair_comparison",
+  "shave_border": 4,
+  "datasets": [
+    "Set5",
+    "Set14",
+    "BSD100",
+    "Urban100"
+  ],
+  "commit": "ca35f61b71516f7cc26696c50617c8ccb0e2a49a",
+  "sr_generation_commit": "ca35f61b71516f7cc26696c50617c8ccb0e2a49a"
+}

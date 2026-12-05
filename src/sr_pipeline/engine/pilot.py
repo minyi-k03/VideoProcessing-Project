@@ -1,7 +1,9 @@
-"""파일럿 베이스라인 최소 학습·SR 결과 생성 (SPEC.md US51, Task T2.5).
+"""파일럿 베이스라인 최소 학습·진단용 SR 결과 생성 (SPEC.md US51, Task T2.5·T6.3).
 
-정식 파이프라인(T3.2 구성 해석, T3.3 샘플러, T3.7 트레이너)이 끝나기 전에 진단 입력을 만들기 위한
-**파일럿 전용** 경로다. 본 실행에는 쓰이지 않으며 T3.x가 구현되면 대체된다.
+- 학습(`train_pilot_baseline`)은 정식 파이프라인(T3.2 구성 해석, T3.3 샘플러, T3.7 트레이너)이 끝나기 전에
+  진단 입력을 만들기 위한 **파일럿 전용** 경로다. 본 실행에는 쓰이지 않는다.
+- SR 결과 생성(`generate_sr_results`, `generate_bicubic_sr_results`)은 진단 입력을 만드는 데만 쓰인다. 체크포인트는
+  파일럿 체크포인트와, 본 실행 베이스라인의 `weights.pt`(T6.3 진단 재확인) 모두 같은 `ESPCN()` state_dict 형식이다.
 
 - 모델은 `ESPCN()`(모든 스위치가 꺼진 구성 = 베이스라인), 손실은 `SRLoss()`(자르지 않은 SR 결과의 L1)다.
 - `pilot_determined`가 `null`인 항목(에폭 수·에폭당 패치 수·배치 크기·학습률·옵티마이저·스케줄·증강)은
@@ -241,12 +243,15 @@ def generate_sr_results(
     dataset_names: Sequence[str],
     *,
     device: str,
+    generation_commit: str | None = None,
 ) -> dict[str, int]:
     """저장된 베이스라인 체크포인트로 테스트셋 LR 영상의 SR 결과 PNG를 만듭니다 (진단 입력).
 
     입력은 `<testsets_dir>/<데이터셋>/LR/<image_id>.png`, 저장 위치는 `<sr_dir>/<데이터셋>/<image_id>.png`이다.
     저장 전에 `quantize_and_shave(border=0)`로 [0, 1] 자르기와 8비트 양자화만 하고, 가장자리 잘라내기는
-    진단 쪽(`shave_border`)이 한다.
+    진단 쪽(`shave_border`)이 한다. 체크포인트는 `ESPCN()`(모든 스위치가 꺼진 구성 = 베이스라인)의
+    state_dict여야 한다(파일럿 체크포인트와 본 실행 `weights.pt` 모두 같은 형식).
+    `generation_commit`이 주어지면 SR 폴더에 `sr_generation_settings.json`으로 남긴다.
 
     `sr_dir`가 이미 있으면 이전 실행의 SR 결과와 섞이지 않도록 거부한다. `sr_dir` 옆 임시 폴더에 다 쓴 뒤
     이름을 바꾸므로, 중간에 실패하면 아무것도 남기지 않는다.
@@ -259,7 +264,9 @@ def generate_sr_results(
     model = ESPCN().to(torch_device)
     model.load_state_dict(torch.load(checkpoint_path, map_location=torch_device, weights_only=True))
     model.eval()
-    return _write_sr_images(images_by_dataset, sr_dir, model, device=torch_device)
+    return _write_sr_images(
+        images_by_dataset, sr_dir, model, device=torch_device, generation_commit=generation_commit
+    )
 
 
 def generate_bicubic_sr_results(
