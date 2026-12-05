@@ -42,6 +42,21 @@
 3. 실행 기록(`results/runs/`)은 실행자 브랜치에 커밋하고 PR 리뷰를 거쳐 `main`에 병합합니다.
 4. 보고서·발표의 모든 수치와 그림은 `main`에 병합된 실행 기록을 `scripts/aggregate_results.py`로 자동 생성한 산출물만 사용합니다.
 
+## 동결 스냅샷 (12/5)
+
+보고서·발표·데모는 동결 태그 `freeze-2026-12-05`가 가리키는 `results/aggregated/`만 씁니다(ADR-0006: 동결 후 표를 다시 생성하지 않음). 수치나 그림을 가져오기 전에 작업 트리가 동결 스냅샷과 같은지 확인합니다.
+
+```bash
+git fetch origin --tags main:main   # 로컬 main·태그를 origin과 맞춤(태그 검사와 재생성 대조가 로컬 main 기준)
+python scripts/verify_snapshot.py --freeze-tag freeze-2026-12-05            # 추적성 + 태그 일치
+python scripts/verify_snapshot.py --freeze-tag freeze-2026-12-05 --regenerate  # + 실행 기록으로 표 재생성 대조(약 1분)
+```
+
+- 추적성: 모든 표의 수치 행에 실행 ID가 있고, 그 ID가 `manifest.json`과 `results/runs/`의 실행 기록에 있으며, 실행 기록의 구성·시드·패치 풀이 행과 맞습니다. 사례 그림 항목도 `case_studies.csv`와 맞춰 봅니다.
+- 태그 일치: 태그가 주석 태그이고 `main`에 병합된 커밋을 가리키며, `results/aggregated/`·`results/runs/`·`configs/`가 태그의 트리와 같습니다.
+- 재생성 대조: 임시 폴더에 표만 다시 만들어 비교합니다. `.md` 표는 바이트 단위, CSV는 부동소수점 허용 오차로 비교하고, 그림은 비교하지 않습니다(글꼴 렌더링 차이, 사례 그림은 데이터·체크포인트 필요). 태그를 만들 때 한 번 통과시키면, 이후에는 태그 일치만으로 같은 스냅샷임을 확인할 수 있습니다.
+- 데모는 `manifest.json`의 `run_ids`에 있는 실행의 체크포인트만 씁니다.
+
 ## Agent Skills
 
 원본은 `.agents/skills/`, Claude Code용 사본은 `python scripts/sync_skills.py`로 만든 `.claude/skills/`입니다(사본 직접 수정 금지). 업데이트는 원본 저장소의 diff를 검토한 뒤에만 반영합니다.
