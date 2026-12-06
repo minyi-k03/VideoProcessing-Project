@@ -306,6 +306,67 @@ class TestCheckTraceability:
         problems = check_traceability(aggregated, runs_dir)
         assert any("seed_delta" in p for p in problems)
 
+    @pytest.mark.parametrize("removed_keys", [("seed_delta",), ("mean_delta",), ("seed_delta", "mean_delta")])
+    def test_reports_case_study_figure_missing_delta_fields(
+        self, snapshot: tuple[Path, Path], removed_keys: tuple[str, ...]
+    ) -> None:
+        aggregated, runs_dir = snapshot
+        self._add_case_study_figure(aggregated)
+        manifest = _manifest(aggregated)
+        for key in removed_keys:
+            manifest["case_study_figures"][0].pop(key)
+        _write_manifest(aggregated, manifest)
+        problems = check_traceability(aggregated, runs_dir)
+        for key in removed_keys:
+            assert any(key in p for p in problems)
+
+    @pytest.mark.parametrize(
+        ("table", "dropped_column"),
+        [
+            ("seed_deltas.csv", "baseline_run_id"),
+            ("seed_deltas.csv", "run_id"),
+            ("per_image_seed_deltas.csv", "baseline_run_id"),
+            ("results.csv", "baseline_run_ids"),
+            ("case_studies.csv", "baseline_run_ids"),
+            ("per_image_summary.csv", "baseline_run_ids"),
+            ("ablation.csv", "reference_run_ids"),
+            ("ablation.csv", "target_run_ids"),
+        ],
+    )
+    def test_reports_delta_table_missing_run_id_column(
+        self, snapshot: tuple[Path, Path], table: str, dropped_column: str
+    ) -> None:
+        aggregated, runs_dir = snapshot
+
+        def edit(rows: list[list[str]]) -> None:
+            idx = rows[0].index(dropped_column)
+            for row in rows:
+                del row[idx]
+
+        _rewrite_csv(aggregated / "tables" / table, edit)
+        problems = check_traceability(aggregated, runs_dir)
+        assert any(p.startswith(f"{table}:") and dropped_column in p for p in problems)
+
+    def test_reports_delta_table_without_any_run_id_pair(
+        self, snapshot: tuple[Path, Path]
+    ) -> None:
+        aggregated, runs_dir = snapshot
+
+        def edit(rows: list[list[str]]) -> None:
+            header = rows[0]
+            drop = {header.index("run_id"), header.index("baseline_run_id")}
+            rows[0] = [c for i, c in enumerate(header) if i not in drop] + [
+                "other_run_ids"
+            ]
+            for r in range(1, len(rows)):
+                rows[r] = [v for i, v in enumerate(rows[r]) if i not in drop] + [
+                    "c0-A-s0"
+                ]
+
+        _rewrite_csv(aggregated / "tables" / "seed_deltas.csv", edit)
+        problems = check_traceability(aggregated, runs_dir)
+        assert any(p.startswith("seed_deltas.csv:") and "열 쌍" in p for p in problems)
+
     @pytest.mark.parametrize(
         ("table", "cleared_column"),
         [

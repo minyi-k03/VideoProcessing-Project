@@ -35,7 +35,7 @@ _RUN_ID_CONFIG_COLUMN = {
 _SEEDED_RUN_ID_COLUMNS = ("run_id", "baseline_run_id")
 # Δ(대상 − 기준) 값 열. 이 중 하나라도 값이 있는 행은 대상·기준 실행 ID가 모두 있어야 한다.
 _DELTA_COLUMNS = ("delta", "mean_delta", "std_delta", "seed_delta_std")
-# (대상 쪽 실행 ID 열, 기준 쪽 실행 ID 열). 각 쪽에서 표에 있는 열이 하나 이상인 쌍만 적용한다.
+# (대상 쪽 실행 ID 열, 기준 쪽 실행 ID 열). Δ 열이 있는 표는 이 중 하나 이상의 쌍을 모두 가져야 한다.
 _DELTA_RUN_ID_PAIRS = (
     (("run_id",), ("baseline_run_id",)),
     (("run_ids", "incomplete_run_ids"), ("baseline_run_ids",)),
@@ -135,7 +135,7 @@ def _check_table_rows(
     id_columns = [name for name in header if _is_run_id_column(name)]
     if not id_columns:
         return [f"{table}: 실행 ID 열이 없습니다"]
-    problems: list[str] = []
+    problems: list[str] = _check_delta_header(table, header)
     for line_no, values in enumerate(rows[1:], start=2):
         where = f"{table}:{line_no}"
         row = dict(zip(header, values))
@@ -165,6 +165,30 @@ def _check_table_rows(
         if not has_run_id and not _is_unmeasured_row(row):
             problems.append(f"{where}: 실행 ID가 없는 행입니다")
         problems += _check_delta_row_sides(where, header, row)
+    return problems
+
+
+def _check_delta_header(table: str, header: Sequence[str]) -> list[str]:
+    """Δ 열이 있는 표의 헤더에 대상·기준 실행 ID 열 쌍이 모두 있는지 확인한다."""
+    if not any(col in _DELTA_COLUMNS for col in header):
+        return []
+    problems: list[str] = []
+    has_complete_pair = False
+    for target_columns, reference_columns in _DELTA_RUN_ID_PAIRS:
+        present_target = [col for col in target_columns if col in header]
+        present_reference = [col for col in reference_columns if col in header]
+        if present_target and present_reference:
+            has_complete_pair = True
+        elif present_target:
+            problems.append(
+                f"{table}: Δ가 있는 표에 기준 실행 ID 열({'·'.join(reference_columns)})이 없습니다"
+            )
+        elif present_reference:
+            problems.append(
+                f"{table}: Δ가 있는 표에 대상 실행 ID 열({'·'.join(target_columns)})이 없습니다"
+            )
+    if not has_complete_pair and not problems:
+        problems.append(f"{table}: Δ가 있는 표에 대상·기준 실행 ID 열 쌍이 없습니다")
     return problems
 
 
@@ -259,8 +283,6 @@ def _check_case_study_figures(
                 or not (aggregated_dir / "figures" / str(name)).is_file()
             ):
                 problems.append(f"{where}.{key} 그림이 없습니다: {name}")
-        if "mean_delta" not in entry and "seed_delta" not in entry:
-            continue
         keys = ("patch_pool_id", "config_id", "dataset", "image_id", "case_type")
         matches = [
             r for r in case_rows if all(r.get(k) == str(entry.get(k)) for k in keys)
@@ -271,12 +293,16 @@ def _check_case_study_figures(
             )
             continue
         case = matches[0]
-        if "mean_delta" in entry:
+        if "mean_delta" not in entry:
+            problems.append(f"{where}: mean_delta 필드가 없습니다")
+        else:
             problems += _check_delta_value(
                 where, "mean_delta", entry["mean_delta"], case.get("mean_delta"),
                 "case_studies.csv",
             )  # fmt: skip
-        if "seed_delta" in entry:
+        if "seed_delta" not in entry:
+            problems.append(f"{where}: seed_delta 필드가 없습니다")
+        else:
             key = (
                 str(entry.get("patch_pool_id")), str(entry.get("dataset")),
                 str(entry.get("config_id")), str(entry.get("image_id")),
@@ -301,12 +327,12 @@ def check_traceability(aggregated_dir: Path, runs_dir: Path) -> list[str]:
       `baseline`)·패치 풀과 같고, 단일 실행 ID 열(`run_id`·`baseline_run_id`)은 행의 `seed`와도 같다.
     - 모든 행에 실행 ID가 하나 이상 있다. 예외는 기여 실행 수 열(`complete_count`·`n_paired_seeds`·`n_seeds`)이
       0이고 실행 수 외의 수치가 없는 행뿐이다(미승격 구성처럼 측정값이 없는 행).
-    - Δ 값(`delta`·`mean_delta`·`std_delta`·`seed_delta_std`)이 있는 행은 대상 쪽(`run_id`, `run_ids`·
-      `incomplete_run_ids`, `target_run_ids`)과 기준 쪽(`baseline_run_id`, `baseline_run_ids`, `reference_run_ids`)
-      실행 ID가 모두 있다.
+    - Δ 값(`delta`·`mean_delta`·`std_delta`·`seed_delta_std`)이 있는 표는 대상·기준 실행 ID 열 쌍을
+      모두 가지고, Δ 값이 있는 행은 대상 쪽(`run_id`, `run_ids`·`incomplete_run_ids`, `target_run_ids`)과
+      기준 쪽(`baseline_run_id`, `baseline_run_ids`, `reference_run_ids`) 실행 ID가 모두 있다.
     - `case_study_figures`의 실행 ID가 `manifest`에 있고 항목의 구성·시드·패치 풀과 맞으며, 그림 파일이 있고,
-      `mean_delta`가 `case_studies.csv`의 같은 사례 값과, `seed_delta`가 `per_image_seed_deltas.csv`의 같은 영상·
-      지표·시드·실행 ID 쌍의 Δ와 같다.
+      `mean_delta`와 `seed_delta` 필드가 모두 있어 각각 `case_studies.csv`의 같은 사례 값과
+      `per_image_seed_deltas.csv`의 같은 영상·지표·시드·실행 ID 쌍의 Δ와 같다.
 
     `.md` 표는 같은 집계에서 CSV와 함께 만들어지므로 여기서는 보지 않는다. `.md`·CSV가 실행 기록에서 나온
     그대로인지는 `compare_tables`(재생성 대조)로 확인한다.
