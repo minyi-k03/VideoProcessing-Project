@@ -245,6 +245,16 @@ def _check_delta_value(
     return []
 
 
+def _expected_case_study_figure_name(
+    prefix: str, entry: dict, *, multi_pool: bool
+) -> str:
+    pool_prefix = f"{entry.get('patch_pool_id')}_" if multi_pool else ""
+    return (
+        f"{prefix}{pool_prefix}{entry.get('config_id')}_{entry.get('dataset')}"
+        f"_{entry.get('image_id')}_{entry.get('case_type')}.png"
+    )
+
+
 def _check_case_study_figures(
     aggregated_dir: Path,
     manifest: dict,
@@ -253,6 +263,12 @@ def _check_case_study_figures(
 ) -> list[str]:
     problems: list[str] = []
     figure_set = set(manifest.get("figures", []))
+    pools = {
+        runs[run_id]["patch_pool_id"]
+        for run_id in manifest_runs
+        if run_id in runs and runs[run_id].get("patch_pool_id")
+    }
+    multi_pool = len(pools) > 1
     case_rows = _read_dict_rows(aggregated_dir / "tables" / "case_studies.csv")
     seed_deltas = {
         tuple(r.get(k, "") for k in _SEED_DELTA_KEYS): r.get("delta", "")
@@ -292,7 +308,7 @@ def _check_case_study_figures(
                     seed=None if seed is None else str(seed),
                     patch_pool_id=entry.get("patch_pool_id"),
                 )
-        for key in ("comparison_figure", "error_maps_figure"):
+        for prefix, key, _label in _CASE_STUDY_FIGURE_PREFIXES:
             name = entry.get(key)
             if (
                 not isinstance(name, str)
@@ -300,6 +316,14 @@ def _check_case_study_figures(
                 or not (aggregated_dir / "figures" / name).is_file()
             ):
                 problems.append(f"{where}.{key} 그림이 없습니다: {name}")
+                continue
+            expected = _expected_case_study_figure_name(
+                prefix, entry, multi_pool=multi_pool
+            )
+            if name != expected:
+                problems.append(
+                    f"{where}.{key} 파일명({name})이 항목의 사례 정보({expected})와 다릅니다"
+                )
             else:
                 referenced[key].add(name)
         keys = ("patch_pool_id", "config_id", "dataset", "image_id", "case_type")
@@ -359,7 +383,8 @@ def check_traceability(aggregated_dir: Path, runs_dir: Path) -> list[str]:
       `mean_delta`와 `seed_delta` 필드가 모두 있어 각각 `case_studies.csv`의 같은 사례 값과
       `per_image_seed_deltas.csv`의 같은 영상·지표·시드·실행 ID 쌍의 Δ와 같다.
     - 생성된 사례 비교 그림(`case_study_comparison_*`)과 사례 오차 지도(`case_study_error_maps_*`)마다
-      `case_study_figures`에 대응하는 출처 항목이 있다.
+      `case_study_figures`에 대응하는 출처 항목이 있고, 각 그림 파일명이 항목의 패치 풀·구성·데이터셋·
+      영상 ID·사례 유형과 일치한다.
 
     `.md` 표는 같은 집계에서 CSV와 함께 만들어지므로 여기서는 보지 않는다. `.md`·CSV가 실행 기록에서 나온
     그대로인지는 `compare_tables`(재생성 대조)로 확인한다.

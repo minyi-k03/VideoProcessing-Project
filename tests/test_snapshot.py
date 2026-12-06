@@ -39,12 +39,20 @@ PER_IMAGE_COLUMNS = [
 ]
 
 
-def _write_run(runs_dir: Path, config_id: str, seed: int, psnr_y: float) -> str:
-    run_id = f"c0-{config_id}-s{seed}"
+def _write_run(
+    runs_dir: Path,
+    config_id: str,
+    seed: int,
+    psnr_y: float,
+    *,
+    patch_pool_id: str = "pool_x",
+) -> str:
+    prefix = "c0" if patch_pool_id == "pool_x" else f"c0_{patch_pool_id}"
+    run_id = f"{prefix}-{config_id}-s{seed}"
     run_dir = runs_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     summary = {
-        "run_id": run_id, "commit": "c0", "config_id": config_id, "seed": seed, "patch_pool_id": "pool_x",
+        "run_id": run_id, "commit": "c0", "config_id": config_id, "seed": seed, "patch_pool_id": patch_pool_id,
         "switches": "none" if config_id == "baseline" else config_id, "dataset": "BSD100",
         "psnr_y": psnr_y, "ssim_y": 0.9, "psnr_rgb": 28.0, "edge_psnr": 25.0, "lpips": 0.1,
         "psnr_y_pre_rgb": None, "params": 37200, "infer_ms_net": 1.5, "infer_ms_total": 1.6,
@@ -239,23 +247,34 @@ class TestCheckTraceability:
         problems = check_traceability(aggregated, runs_dir)
         assert any(p.startswith("results.csv:2:") for p in problems)
 
-    def _add_case_study_figure(
-        self, aggregated: Path, **overrides: object
-    ) -> dict[str, object]:
-        """`case_studies.csv` 첫 사례(시드 0 쌍)로 manifest 사례 그림 항목과 빈 그림 파일을 만든다.
-
-        `seed_delta`는 집계가 쓰는 것과 같은 출처인 `per_image_seed_deltas.csv`의 해당 행 Δ다.
-        """
+    def _add_case_study_figures(
+        self, aggregated: Path, *, limit: int | None = None, multi_pool: bool = False
+    ) -> list[dict[str, object]]:
+        """`case_studies.csv`의 사례(시드 0 쌍)들로 manifest 사례 그림 항목과 빈 그림 파일을 만든다."""
         with (aggregated / "tables" / "case_studies.csv").open(encoding="utf-8") as f:
-            case = next(csv.DictReader(f))
+            cases = list(csv.DictReader(f))
+        if limit is not None:
+            cases = cases[:limit]
         with (aggregated / "tables" / "per_image_seed_deltas.csv").open(
             encoding="utf-8"
         ) as f:
+            seed_rows = list(csv.DictReader(f))
+        entries: list[dict[str, object]] = []
+        manifest = _manifest(aggregated)
+        for case in cases:
             seed_row = next(
                 r
-                for r in csv.DictReader(f)
-                if (r["config_id"], r["dataset"], r["image_id"], r["metric"], r["seed"])
+                for r in seed_rows
+                if (
+                    r["patch_pool_id"],
+                    r["config_id"],
+                    r["dataset"],
+                    r["image_id"],
+                    r["metric"],
+                    r["seed"],
+                )
                 == (
+                    case["patch_pool_id"],
                     case["config_id"],
                     case["dataset"],
                     case["image_id"],
@@ -263,28 +282,52 @@ class TestCheckTraceability:
                     "0",
                 )
             )
-        suffix = f"{case['config_id']}_{case['dataset']}_{case['image_id']}_{case['case_type']}.png"
-        entry: dict[str, object] = {
-            "comparison_figure": f"case_study_comparison_{suffix}",
-            "error_maps_figure": f"case_study_error_maps_{suffix}",
-            "patch_pool_id": case["patch_pool_id"],
-            "config_id": case["config_id"],
-            "dataset": case["dataset"],
-            "image_id": case["image_id"],
-            "case_type": case["case_type"],
-            "seed": 0,
-            "seed_delta": float(seed_row["delta"]),
-            "mean_delta": float(case["mean_delta"]),
-            "run_id": seed_row["run_id"],
-            "baseline_run_id": seed_row["baseline_run_id"],
-        }
-        entry.update(overrides)
-        manifest = _manifest(aggregated)
-        manifest["case_study_figures"] = [entry]
-        for key in ("comparison_figure", "error_maps_figure"):
-            (aggregated / "figures" / str(entry[key])).write_bytes(b"png")
-            manifest["figures"].append(entry[key])
+            pool_prefix = f"{case['patch_pool_id']}_" if multi_pool else ""
+            suffix = (
+                f"{pool_prefix}{case['config_id']}_{case['dataset']}"
+                f"_{case['image_id']}_{case['case_type']}.png"
+            )
+            entry: dict[str, object] = {
+                "comparison_figure": f"case_study_comparison_{suffix}",
+                "error_maps_figure": f"case_study_error_maps_{suffix}",
+                "patch_pool_id": case["patch_pool_id"],
+                "config_id": case["config_id"],
+                "dataset": case["dataset"],
+                "image_id": case["image_id"],
+                "case_type": case["case_type"],
+                "seed": 0,
+                "seed_delta": float(seed_row["delta"]),
+                "mean_delta": float(case["mean_delta"]),
+                "run_id": seed_row["run_id"],
+                "baseline_run_id": seed_row["baseline_run_id"],
+            }
+            entries.append(entry)
+            for key in ("comparison_figure", "error_maps_figure"):
+                (aggregated / "figures" / str(entry[key])).write_bytes(b"png")
+                manifest["figures"].append(entry[key])
+        manifest["case_study_figures"] = entries
         _write_manifest(aggregated, manifest)
+        return entries
+
+    def _add_case_study_figure(
+        self, aggregated: Path, **overrides: object
+    ) -> dict[str, object]:
+        """`case_studies.csv` 첫 사례(시드 0 쌍)로 manifest 사례 그림 항목과 빈 그림 파일을 만든다.
+
+        `seed_delta`는 집계가 쓰는 것과 같은 출처인 `per_image_seed_deltas.csv`의 해당 행 Δ다.
+        """
+        entry = self._add_case_study_figures(aggregated, limit=1)[0]
+        if overrides:
+            manifest = _manifest(aggregated)
+            old_names = {entry["comparison_figure"], entry["error_maps_figure"]}
+            entry.update(overrides)
+            manifest["case_study_figures"] = [entry]
+            for key in ("comparison_figure", "error_maps_figure"):
+                name = str(entry[key])
+                if name not in old_names:
+                    (aggregated / "figures" / name).write_bytes(b"png")
+                    manifest["figures"].append(name)
+            _write_manifest(aggregated, manifest)
         return entry
 
     def test_consistent_case_study_figure_passes(
@@ -371,6 +414,62 @@ class TestCheckTraceability:
         problems = check_traceability(aggregated, runs_dir)
         assert any(str(entry["comparison_figure"]) in p for p in problems)
         assert any(str(entry["error_maps_figure"]) in p for p in problems)
+
+    @pytest.mark.parametrize("field", ["comparison_figure", "error_maps_figure"])
+    def test_reports_swapped_case_study_figures_between_cases(
+        self, snapshot: tuple[Path, Path], field: str
+    ) -> None:
+        aggregated, runs_dir = snapshot
+        entries = self._add_case_study_figures(aggregated)
+        assert len(entries) >= 2
+        assert check_traceability(aggregated, runs_dir) == []
+        manifest = _manifest(aggregated)
+        manifest["case_study_figures"][0][field], manifest["case_study_figures"][1][field] = (
+            manifest["case_study_figures"][1][field],
+            manifest["case_study_figures"][0][field],
+        )
+        _write_manifest(aggregated, manifest)
+        problems = check_traceability(aggregated, runs_dir)
+        assert any(f"case_study_figures[0].{field}" in p for p in problems)
+        assert any(f"case_study_figures[1].{field}" in p for p in problems)
+
+    @pytest.mark.parametrize("field", ["comparison_figure", "error_maps_figure"])
+    def test_reports_swapped_case_study_figures_between_pools(
+        self, tmp_path: Path, field: str
+    ) -> None:
+        runs_dir = tmp_path / "runs"
+        for pool in ("pool_x", "pool_y"):
+            for seed in SEEDS:
+                _write_run(runs_dir, "baseline", seed, 30.0, patch_pool_id=pool)
+                _write_run(runs_dir, "A", seed, 30.1 + 0.02 * seed, patch_pool_id=pool)
+        aggregated = tmp_path / "aggregated"
+        export_report_assets(
+            runs_dir,
+            aggregated,
+            fair_config_path=REPO_ROOT / "configs" / "fair_comparison.yaml",
+            experiments_config_path=REPO_ROOT / "configs" / "experiments.yaml",
+        )
+        entries = self._add_case_study_figures(aggregated, multi_pool=True)
+        assert check_traceability(aggregated, runs_dir) == []
+        pool_x_idx = next(
+            i
+            for i, e in enumerate(entries)
+            if e["patch_pool_id"] == "pool_x" and e["case_type"] == "success"
+        )
+        pool_y_idx = next(
+            i
+            for i, e in enumerate(entries)
+            if e["patch_pool_id"] == "pool_y" and e["case_type"] == "success"
+        )
+        manifest = _manifest(aggregated)
+        manifest["case_study_figures"][pool_x_idx][field], manifest["case_study_figures"][pool_y_idx][field] = (
+            manifest["case_study_figures"][pool_y_idx][field],
+            manifest["case_study_figures"][pool_x_idx][field],
+        )
+        _write_manifest(aggregated, manifest)
+        problems = check_traceability(aggregated, runs_dir)
+        assert any(f"case_study_figures[{pool_x_idx}].{field}" in p for p in problems)
+        assert any(f"case_study_figures[{pool_y_idx}].{field}" in p for p in problems)
 
     @pytest.mark.parametrize(
         ("table", "dropped_column"),
