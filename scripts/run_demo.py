@@ -7,6 +7,7 @@ import csv
 import json
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import torch
 
@@ -118,34 +119,44 @@ def main(argv: list[str] | None = None) -> int:
 
         selected = resolve_device(args.device)
         device = str(selected)
-        comparisons = launch_demo(
-            args.baseline_ckpt,
-            args.proposed_ckpt,
-            args.proposed_config_id,
-            args.sample_dir,
-            output_dir,
-            device=device,
-            config_dir=configs,
-            uploads=tuple(args.upload),
-        )
-        record = {
-            "freeze_tag": FREEZE_TAG,
-            "baseline_run_id": baseline_id,
-            "proposed_run_id": proposed_id,
-            "proposed_config_id": args.proposed_config_id,
-            "device": device,
-            "comparisons": [path.name for path in comparisons],
-        }
-        if selected.type == "cuda":
-            record["cuda_device_name"] = torch.cuda.get_device_name(selected)
-        if args.backup_video:
-            video = output_dir / "demo_backup.mp4"
-            write_backup_video(comparisons, video, args.ffmpeg)
-            record["backup_video"] = video.name
         record_path = output_dir / "demo_record.json"
-        record_path.write_text(
-            json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        output_dir.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".sr-demo-", dir=output_dir.parent) as temp:
+            staging_dir = Path(temp)
+            comparisons = launch_demo(
+                args.baseline_ckpt,
+                args.proposed_ckpt,
+                args.proposed_config_id,
+                args.sample_dir,
+                staging_dir,
+                device=device,
+                config_dir=configs,
+                uploads=tuple(args.upload),
+            )
+            record = {
+                "freeze_tag": FREEZE_TAG,
+                "baseline_run_id": baseline_id,
+                "proposed_run_id": proposed_id,
+                "proposed_config_id": args.proposed_config_id,
+                "device": device,
+                "comparisons": [path.name for path in comparisons],
+            }
+            if selected.type == "cuda":
+                record["cuda_device_name"] = torch.cuda.get_device_name(selected)
+            artifacts = list(comparisons)
+            if args.backup_video:
+                video = staging_dir / "demo_backup.mp4"
+                write_backup_video(comparisons, video, args.ffmpeg)
+                record["backup_video"] = video.name
+                artifacts.append(video)
+            staged_record = staging_dir / record_path.name
+            staged_record.write_text(
+                json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+            # 렌더링·인코딩·기록이 모두 성공한 뒤 기록을 마지막에 반영한다.
+            output_dir.mkdir(exist_ok=True)
+            for artifact in (*artifacts, staged_record):
+                artifact.replace(output_dir / artifact.name)
     except (
         OSError,
         ValueError,

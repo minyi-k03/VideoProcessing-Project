@@ -7,12 +7,13 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
 from PIL import Image
 
-from sr_pipeline.demo.app import resolve_device
+from sr_pipeline.demo import app
 from sr_pipeline.models.espcn import ESPCN
 
 REPO = Path(__file__).resolve().parents[1]
@@ -26,9 +27,9 @@ SPEC.loader.exec_module(cli)
 
 def test_auto_uses_cpu_without_cuda(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    assert resolve_device("auto") == torch.device("cpu")
+    assert app.resolve_device("auto") == torch.device("cpu")
     with pytest.raises(ValueError, match="CUDA"):
-        resolve_device("cuda")
+        app.resolve_device("cuda")
 
 
 def test_cpu_demo_requires_frozen_run_pair(tmp_path, monkeypatch):
@@ -98,6 +99,10 @@ def test_cpu_demo_requires_frozen_run_pair(tmp_path, monkeypatch):
     assert cli.main([*args, "--proposed-ckpt", str(weights[0])]) == 1
     assert not output.exists()
 
+    backup_args = [*args, "--backup-video", "--ffmpeg"]
+    assert cli.main([*backup_args, str(tmp_path / "missing-ffmpeg")]) == 1
+    assert not output.exists()
+
     assert cli.main(args) == 0
     record = json.loads((output / "demo_record.json").read_text())
     assert record["device"] == "cpu"
@@ -111,3 +116,17 @@ def test_cpu_demo_requires_frozen_run_pair(tmp_path, monkeypatch):
         with Image.open(output / name) as rendered:
             assert rendered.size == (1440, 900)
             assert rendered.getbbox()
+
+    (output / "demo_backup.mp4").write_bytes(b"previous backup")
+    previous = {path.name: path.read_bytes() for path in output.iterdir()}
+    Image.new("RGB", (12, 10), (0, 0, 255)).save(sample)
+
+    def fail_encoder(command, *, check):
+        assert check
+        Path(command[-1]).write_bytes(b"partial video")
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(app, "subprocess", SimpleNamespace(run=fail_encoder))
+    assert cli.main([*backup_args, shutil.which("git")]) == 1
+    assert {path.name: path.read_bytes() for path in output.iterdir()} == previous
+    assert not list(tmp_path.glob(".sr-demo-*"))
