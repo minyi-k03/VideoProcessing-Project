@@ -218,6 +218,11 @@ def _check_delta_row_sides(
 _SEED_DELTA_KEYS = (
     "patch_pool_id", "dataset", "config_id", "image_id", "metric", "seed", "run_id", "baseline_run_id",
 )  # fmt: skip
+# 생성된 사례 그림 파일명 접두사 → `case_study_figures` 항목의 대응 필드와 설명.
+_CASE_STUDY_FIGURE_PREFIXES = (
+    ("case_study_comparison_", "comparison_figure", "사례 비교 그림"),
+    ("case_study_error_maps_", "error_maps_figure", "사례 오차 지도"),
+)
 
 
 def _read_dict_rows(path: Path) -> list[dict[str, str]]:
@@ -255,8 +260,19 @@ def _check_case_study_figures(
             aggregated_dir / "tables" / "per_image_seed_deltas.csv"
         )
     }
-    for i, entry in enumerate(manifest.get("case_study_figures", [])):
+    raw_entries = manifest.get("case_study_figures", [])
+    if not isinstance(raw_entries, list):
+        problems.append("manifest.json의 case_study_figures가 목록이 아닙니다")
+        raw_entries = []
+    referenced: dict[str, set[str]] = {
+        "comparison_figure": set(),
+        "error_maps_figure": set(),
+    }
+    for i, entry in enumerate(raw_entries):
         where = f"case_study_figures[{i}]"
+        if not isinstance(entry, dict):
+            problems.append(f"{where}: 항목이 객체가 아닙니다")
+            continue
         for key, config_id in (
             ("run_id", entry.get("config_id")),
             ("baseline_run_id", "baseline"),
@@ -279,10 +295,13 @@ def _check_case_study_figures(
         for key in ("comparison_figure", "error_maps_figure"):
             name = entry.get(key)
             if (
-                name not in figure_set
-                or not (aggregated_dir / "figures" / str(name)).is_file()
+                not isinstance(name, str)
+                or name not in figure_set
+                or not (aggregated_dir / "figures" / name).is_file()
             ):
                 problems.append(f"{where}.{key} 그림이 없습니다: {name}")
+            else:
+                referenced[key].add(name)
         keys = ("patch_pool_id", "config_id", "dataset", "image_id", "case_type")
         matches = [
             r for r in case_rows if all(r.get(k) == str(entry.get(k)) for k in keys)
@@ -313,6 +332,12 @@ def _check_case_study_figures(
                 where, "seed_delta", entry["seed_delta"], seed_deltas.get(key),
                 "per_image_seed_deltas.csv(같은 영상·지표·시드·실행 ID 쌍)",
             )  # fmt: skip
+    for name in sorted(figure_set):
+        for prefix, key, label in _CASE_STUDY_FIGURE_PREFIXES:
+            if name.startswith(prefix) and name not in referenced[key]:
+                problems.append(
+                    f"case_study_figures에 대응하는 출처 항목이 없는 {label} 파일이 있습니다: {name}"
+                )
     return problems
 
 
@@ -333,6 +358,8 @@ def check_traceability(aggregated_dir: Path, runs_dir: Path) -> list[str]:
     - `case_study_figures`의 실행 ID가 `manifest`에 있고 항목의 구성·시드·패치 풀과 맞으며, 그림 파일이 있고,
       `mean_delta`와 `seed_delta` 필드가 모두 있어 각각 `case_studies.csv`의 같은 사례 값과
       `per_image_seed_deltas.csv`의 같은 영상·지표·시드·실행 ID 쌍의 Δ와 같다.
+    - 생성된 사례 비교 그림(`case_study_comparison_*`)과 사례 오차 지도(`case_study_error_maps_*`)마다
+      `case_study_figures`에 대응하는 출처 항목이 있다.
 
     `.md` 표는 같은 집계에서 CSV와 함께 만들어지므로 여기서는 보지 않는다. `.md`·CSV가 실행 기록에서 나온
     그대로인지는 `compare_tables`(재생성 대조)로 확인한다.

@@ -239,7 +239,9 @@ class TestCheckTraceability:
         problems = check_traceability(aggregated, runs_dir)
         assert any(p.startswith("results.csv:2:") for p in problems)
 
-    def _add_case_study_figure(self, aggregated: Path, **overrides: object) -> None:
+    def _add_case_study_figure(
+        self, aggregated: Path, **overrides: object
+    ) -> dict[str, object]:
         """`case_studies.csv` 첫 사례(시드 0 쌍)로 manifest 사례 그림 항목과 빈 그림 파일을 만든다.
 
         `seed_delta`는 집계가 쓰는 것과 같은 출처인 `per_image_seed_deltas.csv`의 해당 행 Δ다.
@@ -261,9 +263,10 @@ class TestCheckTraceability:
                     "0",
                 )
             )
+        suffix = f"{case['config_id']}_{case['dataset']}_{case['image_id']}_{case['case_type']}.png"
         entry: dict[str, object] = {
-            "comparison_figure": "case_comparison.png",
-            "error_maps_figure": "case_error_maps.png",
+            "comparison_figure": f"case_study_comparison_{suffix}",
+            "error_maps_figure": f"case_study_error_maps_{suffix}",
             "patch_pool_id": case["patch_pool_id"],
             "config_id": case["config_id"],
             "dataset": case["dataset"],
@@ -282,6 +285,7 @@ class TestCheckTraceability:
             (aggregated / "figures" / str(entry[key])).write_bytes(b"png")
             manifest["figures"].append(entry[key])
         _write_manifest(aggregated, manifest)
+        return entry
 
     def test_consistent_case_study_figure_passes(
         self, snapshot: tuple[Path, Path]
@@ -319,6 +323,54 @@ class TestCheckTraceability:
         problems = check_traceability(aggregated, runs_dir)
         for key in removed_keys:
             assert any(key in p for p in problems)
+
+    @pytest.mark.parametrize("remove_key", [False, True])
+    def test_reports_case_study_figure_entry_deleted_while_files_remain(
+        self, snapshot: tuple[Path, Path], remove_key: bool
+    ) -> None:
+        aggregated, runs_dir = snapshot
+        entry = self._add_case_study_figure(aggregated)
+        manifest = _manifest(aggregated)
+        if remove_key:
+            manifest.pop("case_study_figures")
+        else:
+            manifest["case_study_figures"].pop(0)
+        _write_manifest(aggregated, manifest)
+        problems = check_traceability(aggregated, runs_dir)
+        assert any(str(entry["comparison_figure"]) in p for p in problems)
+        assert any(str(entry["error_maps_figure"]) in p for p in problems)
+
+    @pytest.mark.parametrize(
+        "orphan_name",
+        [
+            "case_study_comparison_A_BSD100_b1_failure.png",
+            "case_study_error_maps_A_BSD100_b1_failure.png",
+        ],
+    )
+    def test_reports_unreferenced_case_study_figure_individually(
+        self, snapshot: tuple[Path, Path], orphan_name: str
+    ) -> None:
+        aggregated, runs_dir = snapshot
+        self._add_case_study_figure(aggregated)
+        (aggregated / "figures" / orphan_name).write_bytes(b"png")
+        manifest = _manifest(aggregated)
+        manifest["figures"].append(orphan_name)
+        _write_manifest(aggregated, manifest)
+        problems = check_traceability(aggregated, runs_dir)
+        assert any(orphan_name in p for p in problems)
+
+    def test_reports_swapped_case_study_figure_fields(
+        self, snapshot: tuple[Path, Path]
+    ) -> None:
+        aggregated, runs_dir = snapshot
+        entry = self._add_case_study_figure(aggregated)
+        manifest = _manifest(aggregated)
+        manifest["case_study_figures"][0]["comparison_figure"] = entry["error_maps_figure"]
+        manifest["case_study_figures"][0]["error_maps_figure"] = entry["comparison_figure"]
+        _write_manifest(aggregated, manifest)
+        problems = check_traceability(aggregated, runs_dir)
+        assert any(str(entry["comparison_figure"]) in p for p in problems)
+        assert any(str(entry["error_maps_figure"]) in p for p in problems)
 
     @pytest.mark.parametrize(
         ("table", "dropped_column"),
