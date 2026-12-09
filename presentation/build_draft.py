@@ -472,7 +472,7 @@ S(4, "학습한 모든 구성이 베이스라인을 넘었고, 네 테스트셋 
 S(4, "학습한 모든 구성에서 PSNR(Y)·SSIM(Y)·에지 PSNR이 올랐다. 다만 LPIPS는 모든 구성에서 나빠졌고, B′는 PSNR(RGB)도 크게 떨어졌다", f"""
 <div class="grid4">{''.join(table_delta(d) for d in DATASETS)}</div>
 {LEGEND.replace('</p>', '<span>LPIPS는 낮을수록 좋고, 표준편차 비교 없이 부호 일치만 본다(집계 표 규칙).</span></p>')}""", SRC_RES, 70,
-  ["결과표 2. 화소 정확도 지표와 지각 지표가 다른 방향이라는 점이 핵심.", "B′의 PSNR(RGB)가 크게 떨어지는 이유는 B 분해 슬라이드(10번)에서."])
+  ["결과표 2. 화소 정확도 지표와 지각 지표가 다른 방향이라는 점이 핵심.", "B′는 PSNR(RGB)가 크게 떨어지고 LPIPS도 크게 나빠졌다. 이유는 B 분해 슬라이드(10번)에서."])
 
 # 9 A ablation
 S(4, "에지 손실(A)은 RGB 모델에서는 PSNR(Y)를 올렸지만, Y 채널 모델(B) 위에서는 네 테스트셋 모두 낮췄다", f"""
@@ -489,7 +489,7 @@ S(4, "B의 이득은 목표와 지표를 Y로 맞춘 데서 왔고, Y 입력과 
   {table_bp_rgb()}
   <p class="note">B′는 손실이 Y에만 걸려 색차가 감독되지 않는다. 그래서 PSNR(RGB)가 크게 떨어진다. B − B′ 분해는 PSNR(Y)에서만 유효하고, PSNR(RGB)·LPIPS에는 이 색차 효과가 섞인다.</p>
 </div>""", "results/aggregated/tables/ablation.csv, results.csv", 70,
-  ["정렬 효과(B′ − 베이스라인)와 입력·용량 효과(+B − B′)의 합이 B 전체 효과.", "B′의 채도 감소는 저장 영상에서 관찰했지만 원인은 확인하지 않았다고 말한다."])
+  ["정렬 효과(B′ − 베이스라인)와 입력·용량 효과(+B − B′)의 합이 B 전체 효과.", "B′ SR 결과가 거의 흑백으로 보이는 것은 저장 영상에서 관찰했지만 원인은 확인하지 않았다고 말한다."])
 
 # 제안 구성 선정
 def table_choice() -> str:
@@ -533,7 +533,7 @@ S(4, "대표 영상(Urban100 PSNR(Y) 중앙값)에서 구성별 결과와 Y 오�
 {fig('cmp_median', 'Urban100 img_031의 구성별 SR 결과와 확대 영역', '', 'wide cmp')}
 {fig('err_median', 'Urban100 img_031의 구성별 Y 오차 지도', '', 'wide err')}""",
   "results/aggregated/figures/comparison_Urban100_img_031_median.png, error_maps_*", 30,
-  ["입력(Bicubic) vs 처리 결과 시각화 요건.", "오차 지도에서 밝은 곳이 오차가 큰 곳."],
+  ["입력(Bicubic) vs 처리 결과 시각화 요건.", "오차 지도에서 밝은 곳이 오차가 큰 곳.", "그림의 B′(Bp) 열은 거의 흑백이다. 10번에서 설명한 색차 미감독 구성이라고 한 문장으로 짚고 넘어간다."],
   ["대표 영상은 4개 테스트셋 × 중앙값·최하위 8장이 있습니다. 발표에는 Urban100 두 장만 넣고 나머지는 보고서로 돌리는 안입니다."])
 
 # 결과: 성공 사례
