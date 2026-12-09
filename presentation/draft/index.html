@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>영상처리 발표 자료 구성 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>:root {
+  --lightbox: #F3F4F7;
+  --page: #E4E6EB;
+  --ink: #26243C;
+  --ink-2: #5B6070;
+  --slate: #8B919D;
+  --rule: #E3E6EB;
+  --rule-2: #D2D6DD;
+  --white: #FFFFFF;
+  --head: #F8F9FB;
+  --amber: #F0AE5A;
+  --amber-tint: #FDF0DF;
+  --amber-ink: #985313;
+  --violet: #6B4B9A;
+  --violet-tint: #F0EAF7;
+  --r: .9cqw;
+  --r-sm: .45cqw;
+  --font: "IBM Plex Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--page); color: var(--ink); font-family: var(--font); }
+body { margin: 0; padding: 48px 32px 96px; }
+code { font-family: inherit; background: rgba(38,36,60,.06); padding: 0 .35em; border-radius: 4px; }
+a { color: inherit; }
+a:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- 검토용 머리말 ---------- */
+.review { max-width: 1480px; margin: 0 auto 48px; word-break: keep-all; }
+.review h1 { font-size: 32px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 8px; }
+.review .status { display: inline-block; margin: 0 0 24px; padding: 6px 14px; background: var(--ink); color: var(--white); font-weight: 500; font-size: 15px; border-radius: 999px; }
+.review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 40px; }
+.review-grid p { font-size: 16px; line-height: 1.7; margin: 0 0 12px; max-width: 62ch; color: var(--ink-2); }
+.toc { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 32px; font-size: 14px; }
+.toc li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule-2); break-inside: avoid; }
+.toc a { text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toc a:hover { text-decoration: underline; }
+.toc span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* ---------- 슬라이드 + 메모 행 ---------- */
+.deck { list-style: none; margin: 0 auto; padding: 0; max-width: 1480px; display: grid; gap: 44px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; align-items: start; scroll-margin-top: 24px; }
+.note-col { word-break: keep-all; font-size: 14px; line-height: 1.65; color: var(--ink-2); padding-top: 4px; }
+.note-col .nhead { display: flex; gap: 12px; align-items: baseline; margin: 0 0 8px; color: var(--ink); }
+.note-col .nhead b { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.note-col h4 { font-size: 13px; font-weight: 600; color: var(--ink); margin: 14px 0 4px; }
+.note-col ul { margin: 0; padding-left: 18px; }
+.note-col li { margin-bottom: 4px; }
+.chk li { color: var(--amber-ink); }
+.chk li::marker { content: "●  "; color: var(--amber); font-size: .8em; }
+
+/* ---------- 슬라이드 ---------- */
+.slide {
+  container-type: inline-size;
+  aspect-ratio: 16 / 9;
+  background: var(--lightbox);
+  border: 1px solid #DADDE3;
+  border-radius: 14px;
+  box-shadow: 0 10px 30px -12px rgba(38, 36, 60, .14);
+  overflow: hidden;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* cqw는 컨테이너 자신이 아니라 자식에서만 슬라이드 너비 기준이 된다 */
+.frame {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  padding: 3cqw 4.4cqw 1.8cqw;
+  font-size: 1.45cqw;
+  line-height: 1.55;
+}
+.slide h2 { font-size: 2.55cqw; font-weight: 600; line-height: 1.32; letter-spacing: -.008em; margin: 0 0 2cqw; max-width: 88%; text-wrap: balance; }
+.slide h3 { font-size: 1.45cqw; font-weight: 600; margin: 0 0 .6cqw; }
+.slide p { margin: 0; }
+.slide .body { min-height: 0; display: flex; flex-direction: column; gap: 1.3cqw; }
+.slide footer { display: flex; gap: 2.4cqw; font-size: .9cqw; color: var(--slate); border-top: 1px solid var(--rule-2); padding-top: .8cqw; margin-top: 1.2cqw; }
+.slide footer span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slide footer span:last-child { font-variant-numeric: tabular-nums; color: var(--ink-2); font-weight: 500; }
+
+/* 발표 흐름 표시 */
+.rail { list-style: none; display: flex; gap: .6cqw; margin: 0 0 1.6cqw; padding: 0; font-size: 1.05cqw; color: var(--slate); }
+.rail li { flex: 0 0 auto; min-width: 7cqw; padding-top: .6cqw; position: relative; }
+.rail li::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: .24cqw; border-radius: 1cqw; background: var(--rule-2); }
+.rail li.past { color: var(--ink-2); }
+.rail li.past::before { background: #B4B9C4; }
+.rail li.now { color: var(--ink); font-weight: 600; }
+.rail li.now::before { background: var(--amber); }
+
+/* 공통 레이아웃 */
+.cols { display: grid; gap: 2.2cqw; min-height: 0; }
+.c2 { grid-template-columns: 1fr 1fr; }
+.c3 { grid-template-columns: repeat(3, 1fr); }
+.c2w { grid-template-columns: 1.15fr 1fr; align-items: start; }
+.tight { gap: 1.6cqw; align-items: center; }
+.note { font-size: 1.2cqw; color: var(--ink-2); max-width: 70ch; }
+.legend { font-size: 1.05cqw; color: var(--ink-2); display: flex; flex-wrap: wrap; align-items: center; gap: .4cqw 1.2cqw; }
+.small { font-size: 1.05cqw; color: var(--ink-2); }
+.code { font-size: 1.1cqw; background: var(--white); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: .6cqw .9cqw; margin: .2cqw 0 .6cqw; font-variant-numeric: tabular-nums; }
+.slide ul { margin: 0 0 1.2cqw; padding-left: 1.4cqw; }
+.slide li { margin-bottom: .35cqw; }
+.slide li::marker { color: var(--slate); }
+
+/* 그림 받침 */
+.mat { margin: 0; background: var(--white); border: 1px solid var(--rule); border-radius: var(--r); padding: .9cqw; display: flex; flex-direction: column; gap: .6cqw; min-height: 0; }
+.mat img { display: block; width: 100%; height: auto; object-fit: contain; min-height: 0; border-radius: var(--r-sm); }
+.mat figcaption { font-size: 1.1cqw; line-height: 1.5; color: var(--ink-2); }
+.mat figcaption b { color: var(--amber-ink); font-weight: 600; }
+.mat.wide { padding: .6cqw; }
+.body > .mat.wide img { max-height: 27cqw; width: auto; max-width: 100%; margin: 0 auto; }
+.body > .mat.wide.cmp img { max-height: 21.5cqw; }
+.body > .mat.wide.err img { max-height: 11cqw; }
+.diag .mat img { max-height: 29cqw; }
+.c2 > .mat img { max-height: 30cqw; width: auto; max-width: 100%; margin: 0 auto; }
+.c2w > .mat img { max-height: 32cqw; width: auto; max-width: 100%; margin: 0 auto; }
+
+/* 표: 둥근 흰 판 위에 연한 줄 */
+.t { border-collapse: separate; border-spacing: 0; background: var(--white); border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; font-variant-numeric: tabular-nums; width: 100%; }
+.t th, .t td { padding: .45cqw .8cqw; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: middle; }
+.t tbody tr:last-child > * { border-bottom: 0; }
+.t thead th { font-weight: 500; color: var(--ink-2); font-size: .92em; background: var(--head); border-bottom: 1px solid var(--rule-2); }
+.t thead th:not(:first-child) { text-align: right; }
+.t-def thead th { text-align: left !important; }
+.t-runs thead th { text-align: center !important; }
+.t-choice thead th:nth-last-child(2) { text-align: left !important; }
+.t tbody th { font-weight: 600; white-space: nowrap; }
+.t tbody th small { display: block; font-weight: 400; color: var(--ink-2); font-size: .78em; }
+.t .num { text-align: right; white-space: nowrap; }
+
+.t-main { font-size: 1.3cqw; }
+.t-main th, .t-main td { padding: .3cqw .8cqw; }
+.t-main td { line-height: 1.28; }
+.t-main .mn { font-weight: 500; }
+.t-main .sd { display: inline-block; margin-left: .4cqw; color: var(--slate); font-size: .82em; }
+.t-main .dl { display: block; font-size: .85em; }
+.t-main td.best .mn { font-weight: 600; text-decoration: underline; text-decoration-color: var(--amber); text-decoration-thickness: .26cqw; text-underline-offset: .38cqw; }
+.t .r-bic th, .t .r-bic td { color: var(--slate); }
+.t .r-base th { color: var(--violet); }
+.t .r-ctl th { color: var(--ink-2); font-weight: 500; }
+.t tr.r-ctl > * { border-top: 1px dashed var(--rule-2); }
+.t tr.r-prop th { box-shadow: inset .3cqw 0 0 var(--amber); padding-left: 1.1cqw; }
+.t-def tr.r-prop th small { display: block; font-weight: 500; color: var(--amber-ink); font-size: .8em; margin-top: .2cqw; }
+
+.dl.up { color: var(--amber-ink); }
+.dl.down { color: var(--violet); }
+.dl.rb::before { content: "● "; font-size: .62em; vertical-align: .2em; }
+
+.cell.up.rb { background: var(--amber-tint); color: var(--amber-ink); font-weight: 600; }
+.cell.up { color: var(--amber-ink); }
+.cell.down.rb { background: var(--violet-tint); color: var(--violet); font-weight: 600; }
+.cell.down { color: var(--slate); }
+.cell .sd { margin-left: .4cqw; color: var(--slate); font-weight: 400; font-size: .82em; }
+
+.chip { display: inline-block; width: 1.1cqw; height: 1.1cqw; margin-right: .4cqw; border: 1px solid var(--rule-2); border-radius: .3cqw; vertical-align: -.15cqw; background: var(--white); }
+.chip.up.rb { background: var(--amber-tint); border-color: var(--amber); }
+.chip.up { border-color: var(--amber); }
+.chip.down.rb { background: var(--violet-tint); border-color: var(--violet); }
+.chip.down { border-color: var(--slate); }
+
+.grid4 { display: grid; grid-template-columns: 1fr 1fr; gap: .8cqw 2cqw; }
+.mini h4 { font-size: 1.15cqw; margin: 0 0 .35cqw; font-weight: 600; }
+.t-delta { font-size: 1.08cqw; }
+.t-delta th, .t-delta td { padding: .22cqw .55cqw; }
+.t-abl { font-size: 1.45cqw; }
+.t-abl th, .t-abl td { padding: .75cqw .9cqw; }
+.t-small { font-size: 1.2cqw; }
+.t-cost { font-size: 1.25cqw; }
+.t-cost th, .t-cost td { padding: .6cqw .8cqw; }
+.t-def { font-size: 1.4cqw; }
+.t-def td, .t-def th { padding: 1.2cqw 1cqw; vertical-align: top; }
+.t-def .sw { margin-right: .6cqw; }
+.t-choice { font-size: 1.35cqw; }
+.t-choice th, .t-choice td { padding: .8cqw .9cqw; }
+.t-choice td:nth-last-child(2) { font-size: .88em; color: var(--ink-2); }
+
+/* 실행 행렬: 칸 하나가 화소 하나 */
+.t-runs { font-size: 1.15cqw; }
+.t-runs td { text-align: center; padding: .3cqw 1.2cqw; }
+.t-runs tr.muted th { color: var(--slate); font-weight: 500; }
+.t-runs th small { display: inline; margin-left: .5cqw; }
+.px { display: inline-block; width: 1.25cqw; height: 1.25cqw; border-radius: .3cqw; vertical-align: middle; }
+.px.on { background: #46435F; }
+.px.off { border: 1px solid var(--slate); }
+.px.na { width: .5cqw; height: 1px; background: var(--rule-2); }
+
+.spec { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2cqw 2cqw; align-content: start; }
+.spec div { border-top: 1px solid var(--rule-2); padding-top: .55cqw; }
+.spec dt { font-size: 1cqw; color: var(--ink-2); }
+.spec dd { margin: 0; font-size: 1.55cqw; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.35; }
+
+/* 문제 정의 */
+.strip { display: grid; grid-template-columns: repeat(3, 11cqw) 1fr; gap: 1cqw; align-items: end; }
+.strip figure { margin: 0; }
+.strip img { width: 100%; aspect-ratio: 1; object-fit: cover; image-rendering: pixelated; display: block; border-radius: var(--r-sm); }
+.strip figcaption { font-size: 1.05cqw; color: var(--ink-2); margin-top: .35cqw; }
+.strip p { font-size: 1.2cqw; color: var(--ink-2); padding-left: 1cqw; max-width: 34ch; align-self: center; }
+.qs { margin-top: .6cqw; }
+.qs > div, .reasons > div { background: var(--white); border: 1px solid var(--rule); border-radius: var(--r); padding: 1.1cqw 1.3cqw; }
+.qs h3 { font-size: 1.4cqw; }
+.qs p, .reasons p { font-size: 1.2cqw; color: var(--ink-2); }
+.reasons > div:last-child { background: var(--amber-tint); border-color: #F5D9B5; }
+.facts { margin: auto 0 0; display: grid; grid-template-columns: .5fr 1.4fr 1fr 1.4fr; gap: 2cqw; background: var(--white); border: 1px solid var(--rule); border-radius: var(--r); padding: 1.2cqw 1.6cqw; }
+.facts dt { font-size: 1cqw; color: var(--ink-2); }
+.facts dd { margin: 0; font-size: 1.35cqw; font-weight: 600; }
+
+/* 흐름도 */
+.flow { display: grid; gap: 2cqw; margin-top: .6cqw; }
+.lane { display: flex; align-items: stretch; gap: .6cqw; }
+.ln { flex: 0 0 5cqw; font-size: 1.2cqw; font-weight: 600; color: var(--ink-2); padding-top: .9cqw; }
+.nd { position: relative; flex: 1 1 auto; background: var(--white); border: 1px solid var(--rule-2); border-radius: var(--r); padding: 1cqw 1.2cqw; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.nd b { font-size: 1.4cqw; font-weight: 600; line-height: 1.3; }
+.nd small { font-size: 1cqw; color: var(--ink-2); line-height: 1.4; }
+.nd.opt { border: 1px dashed #DDA35C; background: #FFF8EF; }
+.nd .sw { position: absolute; top: -.9cqw; right: -.5cqw; }
+.nd .sw + .sw { right: 1.4cqw; }
+.sw { display: inline-grid; place-items: center; width: 1.7cqw; height: 1.7cqw; background: var(--amber); color: var(--ink); font-weight: 600; font-size: 1cqw; border-radius: .5cqw; }
+.ar { flex: 0 0 1.6cqw; align-self: center; height: 1px; background: #A3A9B4; position: relative; }
+.ar::after { content: ""; position: absolute; right: -1px; top: -.35cqw; border: .35cqw solid transparent; border-left: .55cqw solid #A3A9B4; border-right: 0; }
+.plus { align-self: center; font-size: 1.5cqw; font-weight: 500; color: var(--ink-2); padding: 0 .3cqw; }
+.lane-note { flex: 2 1 0; align-self: center; margin-left: 1.2cqw !important; font-size: 1.15cqw; color: var(--ink-2); }
+.flow-key { font-size: 1.1cqw; color: var(--ink-2); display: flex; align-items: center; gap: .5cqw; margin-top: auto !important; }
+.flow-key .key { flex: none; display: inline-block; width: 2.2cqw; height: 1.3cqw; padding: 0; border-radius: .35cqw; }
+.flow-key .sw { width: 1.4cqw; height: 1.4cqw; font-size: .85cqw; border-radius: .4cqw; }
+
+/* 하위 사례 옆 설명 */
+.side p { font-size: 1.3cqw; margin-bottom: 1cqw !important; }
+.big-num { font-size: 5cqw !important; font-weight: 600; line-height: 1; color: var(--violet); font-variant-numeric: tabular-nums; }
+.big-num span { font-size: 2cqw; font-weight: 500; }
+
+/* 표지: 밝은 라이트박스 위에 제목, 오른쪽에 확대 영역 두 장 */
+.k-cover .frame { padding: 0; display: block; }
+.cover { display: grid; grid-template-columns: 1.25fr 1fr; gap: 4cqw; align-items: center; height: 100%; padding: 5cqw 5cqw 4.4cqw 5.6cqw; }
+.cover-text { display: flex; flex-direction: column; height: 100%; padding-top: 2cqw; }
+.cover-kicker { font-size: 1.3cqw; color: var(--ink-2); margin: 0 0 1.8cqw; padding-top: .9cqw; position: relative; align-self: flex-start; }
+.cover-kicker::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: .28cqw; border-radius: 1cqw; background: var(--amber); }
+.cover h1 { font-size: 3.7cqw; line-height: 1.28; font-weight: 600; letter-spacing: -.015em; margin: 0; color: var(--ink); }
+.cover-meta { margin-top: auto; }
+.cover-team { font-size: 1.4cqw; font-weight: 500; margin: 0; }
+.cover-date { font-size: 1.15cqw; color: var(--ink-2); margin-top: .5cqw !important; }
+.cover-px { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2cqw; align-content: center; }
+.cover-px figure { margin: 0; background: var(--white); border: 1px solid var(--rule); border-radius: var(--r); padding: .6cqw; }
+.cover-px img { width: 100%; aspect-ratio: 1; object-fit: cover; image-rendering: pixelated; display: block; border-radius: var(--r-sm); }
+.cover-px figcaption { font-size: 1.1cqw; color: var(--ink-2); margin: .5cqw .2cqw .1cqw; }
+.cover-cap { grid-column: 1 / -1; font-size: 1cqw; color: var(--slate); }
+
+@media (max-width: 1100px) {
+  body { padding: 24px 14px 64px; }
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .review-grid { grid-template-columns: minmax(0, 1fr); }
+  .toc { columns: 1; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+/* PDF: 한 쪽에 슬라이드 하나, 16:9 (1280×720) */
+@page { size: 1280px 720px; margin: 0; }
+@media print {
+  html, body { background: var(--lightbox); padding: 0; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .review, .note-col { display: none; }
+  .deck { display: block; gap: 0; max-width: none; }
+  .row { display: block; margin: 0; }
+  .row:not(:last-child) { break-after: page; }
+  .slide { width: 1280px; height: 720px; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; }
+}
+</style>
+</head>
+<body>
+<header class="review">
+  <h1>발표 자료 구성 시안</h1>
+  <p class="status">승인 전입니다. 승인하시기 전에는 PDF와 PPTX를 만들지 않습니다.</p>
+  <div class="review-grid">
+    <div>
+      <p>슬라이드 18장, 예상 15:00 (발표 15분). 결과표 3종(PSNR(Y) 전체, 지표별 Δ, Ablation)과 비용 표, 흐름도, 진단·결과·사례 그림 12장이 들어 있습니다.</p>
+      <p>모든 수치는 <code>results/aggregated/</code> CSV와 <code>configs/fair_comparison.yaml</code>에서 생성 스크립트로 읽었습니다. 손으로 옮긴 숫자는 없습니다.</p>
+      <p>각 슬라이드 오른쪽에 말할 내용과 확인이 필요한 점(9건)을 적었습니다.</p>
+      <p>반영한 팀 결정: 제안 구성은 +B, 진단 그림(<code>results/pilot/main_baseline_s0/</code>)은 발표에 사용.</p>
+    </div>
+    <ol class="toc"><li><a href='#s1'>1. 표지</a><span>0:20</span></li><li><a href='#s2'>2. LR 영상 한 장에서 4배 큰 HR 영상을 추정한다. 이 과제의 산출물은 성능이 아니라 입증이다</a><span>0:40</span></li><li><a href='#s3'>3. 모든 구성은 한 파이프라인을 공유하고, 개선은 스위치로만 켜고 끈다</a><span>1:20</span></li><li><a href='#s4'>4. 베이스라인의 오차는 에지, 고주파, 밝기(Y) 채널에 몰려 있다</a><span>1:10</span></li><li><a href='#s5'>5. 진단마다 강의 개념 하나를 골라, 켜고 끌 수 있는 개선으로 만들었다</a><span>0:50</span></li><li><a href='#s6'>6. 7개 구성을 같은 조건으로 19번 실행했다</a><span>0:50</span></li><li><a href='#s7'>7. 학습한 모든 구성이 베이스라인을 넘었고, 네 테스트셋 모두에서 +C의 PSNR(Y)가 가장 높다</a><span>1:10</span></li><li><a href='#s8'>8. 학습한 모든 구성에서 PSNR(Y)·SSIM(Y)·에지 PSNR이 올랐다. 다만 LPIPS는 모든 구성에서 나빠졌고, B′는 PSNR(RGB)도 크게 떨어졌다</a><span>1:10</span></li><li><a href='#s9'>9. 에지 손실(A)은 RGB 모델에서는 PSNR(Y)를 올렸지만, Y 채널 모델(B) 위에서는 네 테스트셋 모두 낮췄다</a><span>0:50</span></li><li><a href='#s10'>10. B의 이득은 목표와 지표를 Y로 맞춘 데서 왔고, Y 입력과 용량 감소는 PSNR(Y)를 조금 깎았다</a><span>1:10</span></li><li><a href='#s11'>11. 제안 구성은 +B다: +A+B보다 네 테스트셋 모두 높고, 더 높은 +C는 승격하지 않아 채택 대상이 아니다</a><span>0:50</span></li><li><a href='#s12'>12. 개선은 일부 영상이 아니라 테스트셋 대부분의 영상에서 나타났다</a><span>0:40</span></li><li><a href='#s13'>13. 대표 영상(Urban100 PSNR(Y) 중앙값)에서 구성별 결과와 Y 오차 지도</a><span>0:30</span></li><li><a href='#s14'>14. 성공 사례: 제안 구성(+B)은 Urban100 img_081의 대각선 경계에서 계단 모양을 줄였다</a><span>1:00</span></li><li><a href='#s15'>15. 제안 구성(+B)은 파라미터를 33% 줄였지만, 색 변환과 Cb·Cr 확대 때문에 전체 추론 시간은 늘었다</a><span>0:30</span></li><li><a href='#s16'>16. 가장 어려운 영상의 촘촘한 줄무늬는 어떤 구성도 복원하지 못했다</a><span>0:30</span></li><li><a href='#s17'>17. 하위 사례: BSD100 167062에서는 에지 손실(A)이 오히려 PSNR(Y)를 낮췄다</a><span>0:30</span></li><li><a href='#s18'>18. 결론: 제안 구성은 Y 채널 처리(+B)이고, 그 이득이 목표와 지표를 Y로 맞춘 데서 왔음을 나눠 보였다</a><span>1:00</span></li></ol>
+  </div>
+</header>
+<ol class="deck">
+<li class="row" id="s1">
+  <section class="slide k-cover" aria-label="슬라이드 1"><div class="frame">
+<div class="cover">
+  <div class="cover-text">
+    <p class="cover-kicker">영상처리 기말 프로젝트 발표</p>
+    <h1>×4 초해상화:<br>ESPCN의 약점을 진단하고,<br>고친 효과를 입증하다</h1>
+    <div class="cover-meta">
+      <p class="cover-team">영상처리 1조&emsp;고용민&emsp;차가원</p>
+      <p class="cover-date">2026년 12월 10일</p>
+    </div>
+  </div>
+  <div class="cover-px">
+    <figure><img src="assets/title_bicubic.png" alt="Bicubic 하한으로 4배 확대한 영역, 계단 모양 화소가 보인다"><figcaption>Bicubic 하한</figcaption></figure>
+    <figure><img src="assets/title_hr.png" alt="같은 영역의 HR 영상"><figcaption>HR 영상</figcaption></figure>
+    <p class="cover-cap">Urban100 img_081의 같은 영역</p>
+  </div>
+</div></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>1</b><span>문제</span><span>0:20</span></p>
+    <h4>말할 내용</h4><ul><li>제목과 팀 소개만 하고 바로 넘어간다.</li></ul>
+    <h4>확인 필요</h4><ul class='chk'><li>표지를 밝은 배경으로 바꾸고, 확대 영역 두 장을 오른쪽 타일로 줄였습니다.</li><li>표지 그림은 사례 그림의 확대 영역(Bicubic / HR)을 잘라 쓴 것입니다. 집계 그림을 자른 것이라 수치는 없지만 출처 줄에 원본 파일을 적었습니다.</li></ul>
+  </aside>
+</li>
+<li class="row" id="s2">
+  <section class="slide" aria-label="슬라이드 2"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='now'>문제</li><li class=''>진단</li><li class=''>개선</li><li class=''>공정 비교</li><li class=''>결과</li><li class=''>한계·재현</li></ol><h2>LR 영상 한 장에서 4배 큰 HR 영상을 추정한다. 이 과제의 산출물은 성능이 아니라 입증이다</h2><div class='body'>
+<div class="strip">
+  <figure><img src="assets/title_bicubic.png" alt="Bicubic 하한으로 4배 확대한 영역"><figcaption>Bicubic 하한</figcaption></figure>
+  <figure><img src="assets/title_baseline.png" alt="베이스라인 SR 결과의 같은 영역"><figcaption>베이스라인 (ESPCN)</figcaption></figure>
+  <figure><img src="assets/title_hr.png" alt="HR 영상의 같은 영역"><figcaption>HR 영상</figcaption></figure>
+  <p>Urban100 img_081의 같은 영역. 베이스라인도 대각선 경계에 계단과 번짐이 남는다.</p>
+</div>
+<div class="cols c3 qs">
+  <div><h3>베이스라인은 어디서 틀리나</h3><p>공정 비교 조건으로 직접 학습한 ESPCN(RGB 입력, L1 손실)의 오차를 에지·주파수·색 공간으로 나눠 본다.</p></div>
+  <div><h3>강의 개념으로 고칠 수 있나</h3><p>공간 필터(미분), 색 공간 변환, 보간과 주파수 대역 분리를 각각 하나의 개선으로 만든다. 모든 개선은 켜고 끌 수 있다.</p></div>
+  <div><h3>그 효과가 시드 흔들림보다 큰가</h3><p>모든 구성을 같은 조건, 시드 3개로 학습하고 같은 시드끼리 짝지은 Δ로 판단한다. 유의성은 주장하지 않는다.</p></div>
+</div>
+<dl class="facts">
+  <div><dt>배율</dt><dd>×4</dd></div>
+  <div><dt>열화 모델</dt><dd>bicubic 축소 (MATLAB imresize, 안티에일리어싱)</dd></div>
+  <div><dt>학습 데이터</dt><dd>DIV2K 패치 풀 10,000개</dd></div>
+  <div><dt>테스트셋</dt><dd>Set5, Set14, BSD100, Urban100</dd></div>
+</dl></div><footer><span>출처 configs/fair_comparison.yaml</span><span>실행 19개, freeze-2026-12-05</span><span>2 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>2</b><span>문제</span><span>0:40</span></p>
+    <h4>말할 내용</h4><ul><li>세 질문이 발표 순서와 같다고 말한다: 진단 → 개선 → 공정 비교 → 결과.</li><li>&#x27;입증&#x27;의 뜻: 같은 조건, 시드 3회, 자기 베이스라인 대비 Δ.</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s3">
+  <section class="slide" aria-label="슬라이드 3"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='now'>문제</li><li class=''>진단</li><li class=''>개선</li><li class=''>공정 비교</li><li class=''>결과</li><li class=''>한계·재현</li></ol><h2>모든 구성은 한 파이프라인을 공유하고, 개선은 스위치로만 켜고 끈다</h2><div class='body'>
+<div class="flow">
+  <div class="lane"><span class="ln">열화</span>
+    <div class='nd'><b>HR 영상</b><small>패치 96×96</small></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd'><b>bicubic 축소 ×1/4</b><small>MATLAB imresize, 안티에일리어싱</small></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd'><b>LR 영상</b><small>RGB</small></div>
+  </div>
+  <div class="lane"><span class="ln">복원</span>
+    <div class='nd opt'><span class='sw'>B</span><b>Y만 꺼내기</b><small>RGB→YCbCr (BT.601)</small></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd'><b>ESPCN</b><small>Conv 5×5·64 → Conv 3×3·32 → Conv 3×3 → PixelShuffle ×4</small></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd opt'><span class='sw'>C</span><b>bicubic 확대 더하기</b><small>전역 잔차</small></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd opt'><span class='sw'>B</span><b>Cb·Cr 합치기</b><small>bicubic ×4 → RGB</small></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd'><b>SR 결과</b><small>RGB, 자르기 전</small></div>
+  </div>
+  <div class="lane"><span class="ln">손실</span>
+    <div class='nd'><b>L1</b><small>SR 결과 vs HR 영상</small></div><span class="plus">+</span>
+    <div class='nd opt'><span class='sw'>A</span><b>λ·Sobel 에지 L1</b><small>λ = 0.03</small></div>
+    <p class="lane-note">B가 켜지면 손실은 Y 채널에서 계산</p>
+  </div>
+  <div class="lane"><span class="ln">평가</span>
+    <div class='nd'><b>[0, 1] 자르기, 8비트</b></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd'><b>BT.601 Y</b><small>가장자리 4화소 제거</small></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd'><b>지표 5개</b><small>PSNR(Y), SSIM(Y), PSNR(RGB), 에지 PSNR(상위 20%), LPIPS</small></div><span class='ar' aria-hidden='true'></span>
+    <div class='nd'><b>Δ vs 베이스라인</b><small>같은 시드끼리 짝지음</small></div>
+  </div>
+</div>
+<p class="flow-key"><span class="nd opt key"></span>점선 상자는 스위치가 켜질 때만 지나는 단계, <span class="sw">A</span><span class="sw">B</span><span class="sw">C</span>는 해당 개선</p>
+</div><footer><span>출처 src/sr_pipeline/models/espcn.py, configs/fair_comparison.yaml</span><span>실행 19개, freeze-2026-12-05</span><span>3 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>3</b><span>문제</span><span>1:20</span></p>
+    <h4>말할 내용</h4><ul><li>제출 요건의 &#x27;핵심 알고리즘 흐름도&#x27; 슬라이드.</li><li>모든 스위치가 꺼진 구성이 곧 베이스라인이라 베이스라인 전용 코드가 없다는 점을 강조한다.</li><li>평가는 저장·표시되는 8비트 영상에서 한다.</li></ul>
+    <h4>확인 필요</h4><ul class='chk'><li>PPTX에서는 이 흐름도를 도형으로 다시 그립니다(이미지 아님).</li></ul>
+  </aside>
+</li>
+<li class="row" id="s4">
+  <section class="slide" aria-label="슬라이드 4"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='now'>진단</li><li class=''>개선</li><li class=''>공정 비교</li><li class=''>결과</li><li class=''>한계·재현</li></ol><h2>베이스라인의 오차는 에지, 고주파, 밝기(Y) 채널에 몰려 있다</h2><div class='body'>
+<div class="cols c3 diag">
+  <figure class='mat '><img src='assets/edge_flat.png' alt='테스트셋별 에지 영역과 평탄 영역의 PSNR(Y) 막대 그래프'><figcaption>에지 영역 PSNR(Y)이 평탄 영역보다 낮다 <b>→ A 에지 손실</b></figcaption></figure>
+  <figure class='mat '><img src='assets/spectrum.png' alt='Urban100 방사 스펙트럼, SR 결과가 고주파에서 HR 영상보다 에너지가 낮다'><figcaption>고주파 에너지가 HR 영상보다 부족하다 <b>→ C 전역 잔차</b></figcaption></figure>
+  <figure class='mat '><img src='assets/ycbcr.png' alt='테스트셋별 YCbCr 채널 오차 비중 막대 그래프'><figcaption>오차 대부분이 Y 채널에 있다 <b>→ B Y 채널 처리</b></figcaption></figure>
+</div></div><footer><span>출처 results/pilot/main_baseline_s0/ (본 실행 베이스라인 시드 0 진단)</span><span>실행 19개, freeze-2026-12-05</span><span>4 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>4</b><span>진단</span><span>1:10</span></p>
+    <h4>말할 내용</h4><ul><li>진단은 본 실행 베이스라인 시드 0 체크포인트로 다시 돌린 결과다(T6.3 재확인).</li><li>C의 평탄 영역 근거는 본 실행에서 뒤집혀 쓰지 않는다(ADR-0004).</li></ul>
+    <h4>확인 필요</h4><ul class='chk'><li>그림 속 축·범례가 영어입니다. 그대로 쓸지 정해 주세요.</li></ul>
+  </aside>
+</li>
+<li class="row" id="s5">
+  <section class="slide" aria-label="슬라이드 5"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='now'>개선</li><li class=''>공정 비교</li><li class=''>결과</li><li class=''>한계·재현</li></ol><h2>진단마다 강의 개념 하나를 골라, 켜고 끌 수 있는 개선으로 만들었다</h2><div class='body'>
+<table class="t t-def">
+ <thead><tr><th>개선</th><th>무엇을 바꾸나</th><th>진단 근거</th><th>강의 개념</th></tr></thead>
+ <tbody>
+  <tr><th scope="row"><span class="sw">A</span>에지 손실</th><td>L1 + λ·(Sobel 수평·수직 성분 차이의 L1), λ = 0.03</td><td>에지 영역 오차가 평탄 영역보다 크다</td><td>공간 필터(미분)</td></tr>
+  <tr class="r-prop"><th scope="row"><span class="sw">B</span>Y 채널 처리<small>제안 구성</small></th><td>Y만 복원, Cb·Cr는 bicubic 확대. 파라미터 37,200 → 24,752</td><td>오차 대부분이 Y 채널</td><td>색 공간 변환</td></tr>
+  <tr><th scope="row"><span class="sw">C</span>전역 잔차</th><td>출력 = bicubic 확대 + 네트워크가 예측한 차이</td><td>고주파 에너지 부족</td><td>보간, 주파수 대역 분리</td></tr>
+  <tr class="r-ctl"><th scope="row">B′ 통제 구성</th><td>RGB 입출력은 그대로, 손실만 Y에서 계산</td><td colspan="2">B의 효과를 목표-지표 정렬과 입력·용량 변화로 나누기 위한 비교용</td></tr>
+ </tbody>
+</table>
+<p class="note">C는 실행 시간 조건(가장 느린 실행 30분 이하)은 충족했지만, 12/2까지 핵심 Ablation 완료 근거를 확인하지 못해 승격하지 않았다. 그래서 A·C, B·C 조합은 실행하지 않았다.</p></div><footer><span>출처 docs/adr/0004-improvement-scope-core-and-exploratory.md, results/aggregated/tables/training_times.csv</span><span>실행 19개, freeze-2026-12-05</span><span>5 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>5</b><span>개선</span><span>0:50</span></p>
+    <h4>말할 내용</h4><ul><li>B′는 개선이 아니라 통제 구성이라는 점을 분명히 한다.</li><li>B는 용량이 약 33% 줄어드는 변화가 함께 일어난다(해석상 주의점 1).</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s6">
+  <section class="slide" aria-label="슬라이드 6"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='now'>공정 비교</li><li class=''>결과</li><li class=''>한계·재현</li></ol><h2>7개 구성을 같은 조건으로 19번 실행했다</h2><div class='body'>
+<div class="cols c2w">
+  <dl class="spec">
+    <div><dt>에폭</dt><dd>250</dd></div>
+    <div><dt>에폭당 패치</dt><dd>10,000</dd></div>
+    <div><dt>배치</dt><dd>16</dd></div>
+    <div><dt>학습률</dt><dd>0.001 (adam, 스케줄러 없음)</dd></div>
+    <div><dt>증강</dt><dd>90° 회전 4종 × 좌우 반전</dd></div>
+    <div><dt>시드</dt><dd>0, 1, 2</dd></div>
+    <div><dt>평가 체크포인트</dt><dd>마지막 에폭</dd></div>
+    <div><dt>실행 환경</dt><dd>Colab T4</dd></div>
+  </dl>
+  <div><table class='t t-runs'><thead><tr><th>구성</th><th>시드 0</th><th>시드 1</th><th>시드 2</th></tr></thead><tbody><tr><th scope='row'>Bicubic 하한</th><td><span class='px on' title='완료'></span></td><td><span class='px na'></span></td><td><span class='px na'></span></td></tr><tr><th scope='row'>베이스라인</th><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td></tr><tr><th scope='row'>+A</th><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td></tr><tr><th scope='row'>+B</th><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td></tr><tr><th scope='row'>+A+B</th><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td></tr><tr><th scope='row'>+C</th><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td></tr><tr><th scope='row'>B′ (통제)</th><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td><td><span class='px on' title='완료'></span></td></tr><tr class=muted><th scope='row'>+A+C<small>보류(미승격)</small></th><td><span class='px off' title='보류'></span></td><td><span class='px off' title='보류'></span></td><td><span class='px off' title='보류'></span></td></tr><tr class=muted><th scope='row'>+B+C<small>보류(미승격)</small></th><td><span class='px off' title='보류'></span></td><td><span class='px off' title='보류'></span></td><td><span class='px off' title='보류'></span></td></tr><tr class=muted><th scope='row'>+A+B+C<small>보류(미승격)</small></th><td><span class='px off' title='보류'></span></td><td><span class='px off' title='보류'></span></td><td><span class='px off' title='보류'></span></td></tr></tbody></table><p class="note">채운 칸은 완료한 실행, 빈 칸은 승격하지 않아 실행하지 않은 조합.</p></div>
+</div></div><footer><span>출처 configs/fair_comparison.yaml, results/aggregated/tables/progress.csv</span><span>실행 19개, freeze-2026-12-05</span><span>6 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>6</b><span>공정 비교</span><span>0:50</span></p>
+    <h4>말할 내용</h4><ul><li>조건 값은 파일럿 후 T4.2에서 한 번 고정했고 이후 바꾸지 않았다.</li><li>Bicubic 하한은 학습이 없어 1회.</li></ul>
+    <h4>확인 필요</h4><ul class='chk'><li>&#x27;증강&#x27; 값(rot90x4_hflip)을 한국어로 풀어 썼습니다. 표현이 맞는지 확인해 주세요.</li></ul>
+  </aside>
+</li>
+<li class="row" id="s7">
+  <section class="slide" aria-label="슬라이드 7"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>학습한 모든 구성이 베이스라인을 넘었고, 네 테스트셋 모두에서 +C의 PSNR(Y)가 가장 높다</h2><div class='body'>
+<table class='t t-main'><thead><tr><th>구성</th><th>Set5</th><th>Set14</th><th>BSD100</th><th>Urban100</th></tr></thead><tbody><tr class='r-bic'><th scope='row'>Bicubic 하한</th><td class='num'><span class='mn'>28.431</span><span class='dl down'>-1.454</span></td><td class='num'><span class='mn'>26.092</span><span class='dl down'>-1.000</span></td><td class='num'><span class='mn'>25.963</span><span class='dl down'>-0.652</span></td><td class='num'><span class='mn'>23.142</span><span class='dl down'>-0.872</span></td></tr><tr class='r-base'><th scope='row'>베이스라인</th><td class='num'><span class='mn'>29.886</span><span class='sd'>±0.084</span></td><td class='num'><span class='mn'>27.092</span><span class='sd'>±0.063</span></td><td class='num'><span class='mn'>26.615</span><span class='sd'>±0.012</span></td><td class='num'><span class='mn'>24.014</span><span class='sd'>±0.014</span></td></tr><tr class=''><th scope='row'>+A<small>에지 손실</small></th><td class='num'><span class='mn'>29.970</span><span class='sd'>±0.055</span><span class='dl up'>+0.084</span></td><td class='num'><span class='mn'>27.155</span><span class='sd'>±0.027</span><span class='dl up'>+0.063</span></td><td class='num'><span class='mn'>26.652</span><span class='sd'>±0.012</span><span class='dl up rb'>+0.037</span></td><td class='num'><span class='mn'>24.053</span><span class='sd'>±0.028</span><span class='dl up rb'>+0.039</span></td></tr><tr class='r-prop'><th scope='row'>+B<small>제안 구성, Y 채널 처리</small></th><td class='num'><span class='mn'>30.040</span><span class='sd'>±0.005</span><span class='dl up rb'>+0.154</span></td><td class='num'><span class='mn'>27.213</span><span class='sd'>±0.004</span><span class='dl up rb'>+0.121</span></td><td class='num'><span class='mn'>26.674</span><span class='sd'>±0.006</span><span class='dl up rb'>+0.059</span></td><td class='num'><span class='mn'>24.088</span><span class='sd'>±0.012</span><span class='dl up rb'>+0.074</span></td></tr><tr class=''><th scope='row'>+A+B<small>핵심 조합</small></th><td class='num'><span class='mn'>29.970</span><span class='sd'>±0.043</span><span class='dl up rb'>+0.084</span></td><td class='num'><span class='mn'>27.180</span><span class='sd'>±0.016</span><span class='dl up rb'>+0.088</span></td><td class='num'><span class='mn'>26.649</span><span class='sd'>±0.015</span><span class='dl up rb'>+0.034</span></td><td class='num'><span class='mn'>24.069</span><span class='sd'>±0.021</span><span class='dl up rb'>+0.054</span></td></tr><tr class=''><th scope='row'>+C<small>전역 잔차</small></th><td class='num best'><span class='mn'>30.172</span><span class='sd'>±0.074</span><span class='dl up rb'>+0.286</span></td><td class='num best'><span class='mn'>27.266</span><span class='sd'>±0.046</span><span class='dl up rb'>+0.174</span></td><td class='num best'><span class='mn'>26.733</span><span class='sd'>±0.025</span><span class='dl up rb'>+0.118</span></td><td class='num best'><span class='mn'>24.141</span><span class='sd'>±0.056</span><span class='dl up rb'>+0.127</span></td></tr><tr class='r-ctl'><th scope='row'>B′ (통제)<small>Y 손실 통제</small></th><td class='num'><span class='mn'>30.115</span><span class='sd'>±0.026</span><span class='dl up rb'>+0.230</span></td><td class='num'><span class='mn'>27.255</span><span class='sd'>±0.020</span><span class='dl up rb'>+0.163</span></td><td class='num'><span class='mn'>26.715</span><span class='sd'>±0.013</span><span class='dl up rb'>+0.100</span></td><td class='num'><span class='mn'>24.135</span><span class='sd'>±0.022</span><span class='dl up rb'>+0.121</span></td></tr></tbody></table>
+<p class='legend'>각 칸: 시드 3개 평균 ±표준편차, 아래는 베이스라인 대비 Δ(dB). 밑줄은 학습 구성 중 최고값.&nbsp;&nbsp;■ 표시:<span class='chip up rb'></span>개선, 세 시드 부호 같고 평균 Δ가 시드별 Δ 표준편차보다 큼<span class='chip up'></span>개선, 시드 흔들림 안<span class='chip down rb'></span>악화, 세 시드 부호 같음<span class='chip down'></span>악화, 부호 갈림</p></div><footer><span>출처 results/aggregated/tables/results.csv</span><span>실행 19개, freeze-2026-12-05</span><span>7 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>7</b><span>결과</span><span>1:10</span></p>
+    <h4>말할 내용</h4><ul><li>결과표 1. 먼저 Bicubic 하한 → 베이스라인 차이로 학습이 제대로 됐음을 보인다.</li><li>+C가 가장 높지만 탐색 개선이라 조합은 검증하지 않았다.</li><li>+B는 네 테스트셋 모두 Δ가 시드 흔들림보다 크다.</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s8">
+  <section class="slide" aria-label="슬라이드 8"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>학습한 모든 구성에서 PSNR(Y)·SSIM(Y)·에지 PSNR이 올랐다. 다만 LPIPS는 모든 구성에서 나빠졌고, B′는 PSNR(RGB)도 크게 떨어졌다</h2><div class='body'>
+<div class="grid4"><div class='mini'><h4>Set5</h4><table class='t t-delta'><thead><tr><th></th><th>PSNR(Y)</th><th>SSIM(Y)</th><th>PSNR(RGB)</th><th>에지 PSNR</th><th>LPIPS</th></tr></thead><tbody><tr><th scope='row'>+A</th><td class='num cell up'>+0.084</td><td class='num cell up'>+0.0010</td><td class='num cell up'>+0.076</td><td class='num cell up'>+0.062</td><td class='num cell down rb'>+0.0012</td></tr><tr class=r-prop><th scope='row'>+B</th><td class='num cell up rb'>+0.154</td><td class='num cell up rb'>+0.0020</td><td class='num cell up'>+0.102</td><td class='num cell up rb'>+0.117</td><td class='num cell down'>+0.0012</td></tr><tr><th scope='row'>+A+B</th><td class='num cell up rb'>+0.084</td><td class='num cell up rb'>+0.0015</td><td class='num cell up'>+0.044</td><td class='num cell up rb'>+0.068</td><td class='num cell down rb'>+0.0040</td></tr><tr><th scope='row'>+C</th><td class='num cell up rb'>+0.286</td><td class='num cell up rb'>+0.0043</td><td class='num cell up rb'>+0.323</td><td class='num cell up rb'>+0.185</td><td class='num cell down'>+0.0045</td></tr><tr class=r-ctl><th scope='row'>B′ (통제)</th><td class='num cell up rb'>+0.230</td><td class='num cell up rb'>+0.0037</td><td class='num cell down rb'>-10.236</td><td class='num cell up rb'>+0.163</td><td class='num cell down rb'>+0.2325</td></tr></tbody></table></div><div class='mini'><h4>Set14</h4><table class='t t-delta'><thead><tr><th></th><th>PSNR(Y)</th><th>SSIM(Y)</th><th>PSNR(RGB)</th><th>에지 PSNR</th><th>LPIPS</th></tr></thead><tbody><tr><th scope='row'>+A</th><td class='num cell up'>+0.063</td><td class='num cell up'>+0.0006</td><td class='num cell up'>+0.059</td><td class='num cell up'>+0.035</td><td class='num cell down rb'>+0.0019</td></tr><tr class=r-prop><th scope='row'>+B</th><td class='num cell up rb'>+0.121</td><td class='num cell up rb'>+0.0017</td><td class='num cell up'>+0.088</td><td class='num cell up rb'>+0.090</td><td class='num cell down rb'>+0.0045</td></tr><tr><th scope='row'>+A+B</th><td class='num cell up rb'>+0.088</td><td class='num cell up rb'>+0.0010</td><td class='num cell up'>+0.061</td><td class='num cell up rb'>+0.064</td><td class='num cell down rb'>+0.0069</td></tr><tr><th scope='row'>+C</th><td class='num cell up rb'>+0.174</td><td class='num cell up rb'>+0.0033</td><td class='num cell up rb'>+0.192</td><td class='num cell up rb'>+0.107</td><td class='num cell down'>+0.0015</td></tr><tr class=r-ctl><th scope='row'>B′ (통제)</th><td class='num cell up rb'>+0.163</td><td class='num cell up rb'>+0.0037</td><td class='num cell down rb'>-6.501</td><td class='num cell up rb'>+0.126</td><td class='num cell down rb'>+0.1945</td></tr></tbody></table></div><div class='mini'><h4>BSD100</h4><table class='t t-delta'><thead><tr><th></th><th>PSNR(Y)</th><th>SSIM(Y)</th><th>PSNR(RGB)</th><th>에지 PSNR</th><th>LPIPS</th></tr></thead><tbody><tr><th scope='row'>+A</th><td class='num cell up rb'>+0.037</td><td class='num cell up'>+0.0002</td><td class='num cell up rb'>+0.038</td><td class='num cell up rb'>+0.021</td><td class='num cell down rb'>+0.0030</td></tr><tr class=r-prop><th scope='row'>+B</th><td class='num cell up rb'>+0.059</td><td class='num cell up'>+0.0008</td><td class='num cell up rb'>+0.074</td><td class='num cell up rb'>+0.039</td><td class='num cell down rb'>+0.0038</td></tr><tr><th scope='row'>+A+B</th><td class='num cell up rb'>+0.034</td><td class='num cell up'>+0.0002</td><td class='num cell up rb'>+0.051</td><td class='num cell up rb'>+0.026</td><td class='num cell down rb'>+0.0065</td></tr><tr><th scope='row'>+C</th><td class='num cell up rb'>+0.118</td><td class='num cell up rb'>+0.0025</td><td class='num cell up rb'>+0.146</td><td class='num cell up rb'>+0.069</td><td class='num cell down'>+0.0023</td></tr><tr class=r-ctl><th scope='row'>B′ (통제)</th><td class='num cell up rb'>+0.100</td><td class='num cell up rb'>+0.0027</td><td class='num cell down rb'>-4.724</td><td class='num cell up rb'>+0.060</td><td class='num cell down rb'>+0.1420</td></tr></tbody></table></div><div class='mini'><h4>Urban100</h4><table class='t t-delta'><thead><tr><th></th><th>PSNR(Y)</th><th>SSIM(Y)</th><th>PSNR(RGB)</th><th>에지 PSNR</th><th>LPIPS</th></tr></thead><tbody><tr><th scope='row'>+A</th><td class='num cell up rb'>+0.039</td><td class='num cell up'>+0.0010</td><td class='num cell up rb'>+0.038</td><td class='num cell up'>+0.023</td><td class='num cell down'>+0.0008</td></tr><tr class=r-prop><th scope='row'>+B</th><td class='num cell up rb'>+0.074</td><td class='num cell up rb'>+0.0023</td><td class='num cell up rb'>+0.067</td><td class='num cell up rb'>+0.056</td><td class='num cell down rb'>+0.0017</td></tr><tr><th scope='row'>+A+B</th><td class='num cell up rb'>+0.054</td><td class='num cell up rb'>+0.0015</td><td class='num cell up rb'>+0.049</td><td class='num cell up rb'>+0.043</td><td class='num cell down'>+0.0027</td></tr><tr><th scope='row'>+C</th><td class='num cell up rb'>+0.127</td><td class='num cell up rb'>+0.0050</td><td class='num cell up rb'>+0.142</td><td class='num cell up rb'>+0.087</td><td class='num cell down'>+0.0007</td></tr><tr class=r-ctl><th scope='row'>B′ (통제)</th><td class='num cell up rb'>+0.121</td><td class='num cell up rb'>+0.0053</td><td class='num cell down rb'>-3.524</td><td class='num cell up rb'>+0.090</td><td class='num cell down rb'>+0.1086</td></tr></tbody></table></div></div>
+<p class='legend'><span class='chip up rb'></span>개선, 세 시드 부호 같고 평균 Δ가 시드별 Δ 표준편차보다 큼<span class='chip up'></span>개선, 시드 흔들림 안<span class='chip down rb'></span>악화, 세 시드 부호 같음<span class='chip down'></span>악화, 부호 갈림<span>LPIPS는 낮을수록 좋고, 표준편차 비교 없이 부호 일치만 본다(집계 표 규칙).</span></p></div><footer><span>출처 results/aggregated/tables/results.csv</span><span>실행 19개, freeze-2026-12-05</span><span>8 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>8</b><span>결과</span><span>1:10</span></p>
+    <h4>말할 내용</h4><ul><li>결과표 2. 화소 정확도 지표와 지각 지표가 다른 방향이라는 점이 핵심.</li><li>B′의 PSNR(RGB)가 크게 떨어지는 이유는 B 분해 슬라이드(10번)에서.</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s9">
+  <section class="slide" aria-label="슬라이드 9"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>에지 손실(A)은 RGB 모델에서는 PSNR(Y)를 올렸지만, Y 채널 모델(B) 위에서는 네 테스트셋 모두 낮췄다</h2><div class='body'>
+<table class='t t-abl'><thead><tr><th>비교 (PSNR(Y) Δ, dB)</th><th>Set5</th><th>Set14</th><th>BSD100</th><th>Urban100</th></tr></thead><tbody><tr><th scope='row'>A 효과 (RGB 맥락: +A − 베이스라인)</th><td class='num cell up'>+0.084<span class='sd'>±0.103</span></td><td class='num cell up'>+0.063<span class='sd'>±0.075</span></td><td class='num cell up rb'>+0.037<span class='sd'>±0.015</span></td><td class='num cell up rb'>+0.039<span class='sd'>±0.028</span></td></tr><tr><th scope='row'>A 효과 (Y 맥락: +A+B − +B)</th><td class='num cell down rb'>-0.070<span class='sd'>±0.038</span></td><td class='num cell down rb'>-0.033<span class='sd'>±0.015</span></td><td class='num cell down rb'>-0.025<span class='sd'>±0.009</span></td><td class='num cell down rb'>-0.020<span class='sd'>±0.013</span></td></tr><tr><th scope='row'>핵심 조합 (+A+B − 베이스라인)</th><td class='num cell up rb'>+0.084<span class='sd'>±0.052</span></td><td class='num cell up rb'>+0.088<span class='sd'>±0.048</span></td><td class='num cell up rb'>+0.034<span class='sd'>±0.016</span></td><td class='num cell up rb'>+0.054<span class='sd'>±0.007</span></td></tr></tbody></table>
+<p class='legend'><span class='chip up rb'></span>개선, 세 시드 부호 같고 평균 Δ가 시드별 Δ 표준편차보다 큼<span class='chip up'></span>개선, 시드 흔들림 안<span class='chip down rb'></span>악화, 세 시드 부호 같음<span class='chip down'></span>악화, 부호 갈림</p>
+<p class="note">Set5·Set14의 RGB 맥락 Δ는 시드 부호가 갈린다. 에지 손실이 강하면 전체 PSNR(Y)을 깎을 수 있다(해석상 주의점 3).</p></div><footer><span>출처 results/aggregated/tables/ablation.csv</span><span>실행 19개, freeze-2026-12-05</span><span>9 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>9</b><span>결과</span><span>0:50</span></p>
+    <h4>말할 내용</h4><ul><li>+A+B가 +B보다 낮은 이유가 이 표다.</li><li>A와 C는 둘 다 고주파를 유도하므로 효과가 겹칠 수 있다(주의점 2) — 조합은 미실행.</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s10">
+  <section class="slide" aria-label="슬라이드 10"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>B의 이득은 목표와 지표를 Y로 맞춘 데서 왔고, Y 입력과 용량 감소는 PSNR(Y)를 조금 깎았다</h2><div class='body'>
+<table class='t t-abl'><thead><tr><th>비교 (PSNR(Y) Δ, dB)</th><th>Set5</th><th>Set14</th><th>BSD100</th><th>Urban100</th></tr></thead><tbody><tr><th scope='row'>B 정렬 효과 (목표-지표 정렬: B′ − 베이스라인)</th><td class='num cell up rb'>+0.230<span class='sd'>±0.110</span></td><td class='num cell up rb'>+0.163<span class='sd'>±0.081</span></td><td class='num cell up rb'>+0.100<span class='sd'>±0.025</span></td><td class='num cell up rb'>+0.121<span class='sd'>±0.035</span></td></tr><tr><th scope='row'>B 입력·용량 효과 (+B − B′)</th><td class='num cell down rb'>-0.075<span class='sd'>±0.031</span></td><td class='num cell down rb'>-0.042<span class='sd'>±0.023</span></td><td class='num cell down rb'>-0.041<span class='sd'>±0.017</span></td><td class='num cell down rb'>-0.047<span class='sd'>±0.029</span></td></tr><tr><th scope='row'>B 전체 효과 (+B − 베이스라인)</th><td class='num cell up rb'>+0.154<span class='sd'>±0.080</span></td><td class='num cell up rb'>+0.121<span class='sd'>±0.061</span></td><td class='num cell up rb'>+0.059<span class='sd'>±0.010</span></td><td class='num cell up rb'>+0.074<span class='sd'>±0.010</span></td></tr></tbody></table>
+<div class="cols c2w tight">
+  <table class='t t-small'><thead><tr><th>PSNR(RGB) Δ</th><th>Set5</th><th>Set14</th><th>BSD100</th><th>Urban100</th></tr></thead><tbody><tr><th scope='row'>+B</th><td class='num cell up'>+0.102</td><td class='num cell up'>+0.088</td><td class='num cell up rb'>+0.074</td><td class='num cell up rb'>+0.067</td></tr><tr><th scope='row'>B′ (통제)</th><td class='num cell down rb'>-10.236</td><td class='num cell down rb'>-6.501</td><td class='num cell down rb'>-4.724</td><td class='num cell down rb'>-3.524</td></tr></tbody></table>
+  <p class="note">B′는 손실이 Y에만 걸려 색차가 감독되지 않는다. 그래서 PSNR(RGB)가 크게 떨어진다. B − B′ 분해는 PSNR(Y)에서만 유효하고, PSNR(RGB)·LPIPS에는 이 색차 효과가 섞인다.</p>
+</div></div><footer><span>출처 results/aggregated/tables/ablation.csv, results.csv</span><span>실행 19개, freeze-2026-12-05</span><span>10 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>10</b><span>결과</span><span>1:10</span></p>
+    <h4>말할 내용</h4><ul><li>정렬 효과(B′ − 베이스라인)와 입력·용량 효과(+B − B′)의 합이 B 전체 효과.</li><li>B′의 채도 감소는 저장 영상에서 관찰했지만 원인은 확인하지 않았다고 말한다.</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s11">
+  <section class="slide" aria-label="슬라이드 11"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>제안 구성은 +B다: +A+B보다 네 테스트셋 모두 높고, 더 높은 +C는 승격하지 않아 채택 대상이 아니다</h2><div class='body'>
+<table class='t t-choice'><thead><tr><th>후보</th><th>Set5</th><th>Set14</th><th>BSD100</th><th>Urban100</th><th>검증 범위</th><th>파라미터</th></tr></thead><tbody><tr class=r-prop><th scope='row'>+B<small>Y 채널 처리</small></th><td class='num cell up rb'>+0.154</td><td class='num cell up rb'>+0.121</td><td class='num cell up rb'>+0.059</td><td class='num cell up rb'>+0.074</td><td>핵심 개선, Ablation·시드 3회 검증</td><td class='num'>24,752</td></tr><tr><th scope='row'>+A+B<small>핵심 조합</small></th><td class='num cell up rb'>+0.084</td><td class='num cell up rb'>+0.088</td><td class='num cell up rb'>+0.034</td><td class='num cell up rb'>+0.054</td><td>핵심 조합, 검증 완료</td><td class='num'>24,752</td></tr><tr><th scope='row'>+C<small>전역 잔차</small></th><td class='num cell up rb'>+0.286</td><td class='num cell up rb'>+0.174</td><td class='num cell up rb'>+0.118</td><td class='num cell up rb'>+0.127</td><td>탐색 개선, 미승격(조합 미검증)</td><td class='num'>37,200</td></tr></tbody></table>
+<p class="legend">PSNR(Y) Δ (dB), 베이스라인 대비 시드 3개 평균.</p>
+<div class="cols c3 reasons">
+  <div><h3>A는 채택하지 않았다</h3><p>B 위에 A를 더하면 네 테스트셋 모두 PSNR(Y)가 내려갔고, 세 시드의 부호가 같았다(9번 슬라이드).</p></div>
+  <div><h3>C는 채택 대상이 아니다</h3><p>탐색 개선으로 단독 효과만 검증했다. 승격 조건을 확인하지 못해 A·B와의 조합은 실행하지 않았다.</p></div>
+  <div><h3>그래서 제안 구성 = +B</h3><p>채택한 개선은 B 하나다. 제안 구성은 '채택한 개선을 모두 켠 구성'이므로 +B가 된다.</p></div>
+</div></div><footer><span>출처 results/aggregated/tables/results.csv, ablation.csv, progress.csv, docs/adr/0004</span><span>실행 19개, freeze-2026-12-05</span><span>11 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>11</b><span>결과</span><span>0:50</span></p>
+    <h4>말할 내용</h4><ul><li>+C가 숫자로는 가장 높다는 점을 숨기지 않는다. 다만 승격 조건을 못 채워 조합 검증이 없으므로 제안 구성 후보에서 뺐다.</li><li>용어집의 제안 구성 정의(&#x27;채택한 개선을 모두 켠 구성&#x27;)와 맞는다는 점을 짚는다.</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s12">
+  <section class="slide" aria-label="슬라이드 12"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>개선은 일부 영상이 아니라 테스트셋 대부분의 영상에서 나타났다</h2><div class='body'>
+<div class="cols c2">
+  <figure class='mat '><img src='assets/dist_urban.png' alt='Urban100 영상별 PSNR(Y) Δ 분포 상자 그림'><figcaption>Urban100 (100장)</figcaption></figure>
+  <figure class='mat '><img src='assets/dist_bsd.png' alt='BSD100 영상별 PSNR(Y) Δ 분포 상자 그림'><figcaption>BSD100 (100장)</figcaption></figure>
+</div>
+<p class="legend">점 하나가 영상 하나의 시드 평균 Δ. 숫자는 베이스라인보다 나아진 영상의 비율.</p></div><footer><span>출처 results/aggregated/figures/per_image_delta_distribution_*.png</span><span>실행 19개, freeze-2026-12-05</span><span>12 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>12</b><span>결과</span><span>0:40</span></p>
+    <h4>말할 내용</h4><ul><li>ADR-0003의 세 번째 판단 기준(영상별 Δ 분포).</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s13">
+  <section class="slide" aria-label="슬라이드 13"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>대표 영상(Urban100 PSNR(Y) 중앙값)에서 구성별 결과와 Y 오차 지도</h2><div class='body'>
+<figure class='mat wide cmp'><img src='assets/cmp_median.png' alt='Urban100 img_031의 구성별 SR 결과와 확대 영역'></figure>
+<figure class='mat wide err'><img src='assets/err_median.png' alt='Urban100 img_031의 구성별 Y 오차 지도'></figure></div><footer><span>출처 results/aggregated/figures/comparison_Urban100_img_031_median.png, error_maps_*</span><span>실행 19개, freeze-2026-12-05</span><span>13 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>13</b><span>결과</span><span>0:30</span></p>
+    <h4>말할 내용</h4><ul><li>입력(Bicubic) vs 처리 결과 시각화 요건.</li><li>오차 지도에서 밝은 곳이 오차가 큰 곳.</li></ul>
+    <h4>확인 필요</h4><ul class='chk'><li>대표 영상은 4개 테스트셋 × 중앙값·최하위 8장이 있습니다. 발표에는 Urban100 두 장만 넣고 나머지는 보고서로 돌리는 안입니다.</li></ul>
+  </aside>
+</li>
+<li class="row" id="s14">
+  <section class="slide" aria-label="슬라이드 14"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>성공 사례: 제안 구성(+B)은 Urban100 img_081의 대각선 경계에서 계단 모양을 줄였다</h2><div class='body'>
+<div class="cols c2w">
+  <figure class='mat '><img src='assets/case_b.png' alt='Urban100 img_081 Bicubic, 베이스라인, +B, HR 영상 비교와 확대 영역'></figure>
+  <figure class='mat '><img src='assets/case_b_err.png' alt='Urban100 img_081 Y 오차 지도'></figure>
+</div>
+<p class="legend">영상별 Δ 상위 사례. 그림 제목의 시드 0 Δ와 시드 평균 Δ(+0.494 dB)를 구분해 읽는다.</p></div><footer><span>출처 results/aggregated/tables/case_studies.csv, figures/case_study_*</span><span>실행 19개, freeze-2026-12-05</span><span>14 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>14</b><span>결과</span><span>1:00</span></p>
+    <h4>말할 내용</h4><ul><li>Before/After와 오차 지도를 함께 보여 준다.</li></ul>
+    <h4>확인 필요</h4><ul class='chk'><li>사례는 구성 5개 × 테스트셋 4개 × 성공·하위 = 40쌍이 있습니다. 발표에는 제안 구성(B) 성공 1개, A 하위 1개만 넣는 안입니다. 다른 사례를 원하면 알려 주세요.</li></ul>
+  </aside>
+</li>
+<li class="row" id="s15">
+  <section class="slide" aria-label="슬라이드 15"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='now'>결과</li><li class=''>한계·재현</li></ol><h2>제안 구성(+B)은 파라미터를 33% 줄였지만, 색 변환과 Cb·Cr 확대 때문에 전체 추론 시간은 늘었다</h2><div class='body'>
+<div class="cols c2w">
+  <div><table class='t t-cost'><thead><tr><th>구성</th><th>파라미터</th><th>학습 시간(분)</th><th>추론, 네트워크(ms)</th><th>추론, 전체(ms)</th></tr></thead><tbody><tr><th scope='row'>베이스라인</th><td class='num'>37,200</td><td class='num'>14.0–14.1</td><td class='num'>1.67–1.74</td><td class='num'>1.70–1.79</td></tr><tr><th scope='row'>+A</th><td class='num'>37,200</td><td class='num'>19.2–19.7</td><td class='num'>1.71–1.73</td><td class='num'>1.75–1.75</td></tr><tr class=r-prop><th scope='row'>+B</th><td class='num'>24,752</td><td class='num'>16.5–16.8</td><td class='num'>1.44–1.76</td><td class='num'>2.21–2.38</td></tr><tr><th scope='row'>+A+B</th><td class='num'>24,752</td><td class='num'>20.7–21.9</td><td class='num'>1.39–1.71</td><td class='num'>2.31–2.34</td></tr><tr><th scope='row'>+C</th><td class='num'>37,200</td><td class='num'>14.7–14.7</td><td class='num'>1.67–1.69</td><td class='num'>2.18–2.22</td></tr><tr><th scope='row'>B′ (통제)</th><td class='num'>37,200</td><td class='num'>14.8–15.0</td><td class='num'>1.74–1.90</td><td class='num'>1.67–1.77</td></tr></tbody></table><p class="legend">학습 시간·추론 시간은 시드 3개의 최소–최대. 추론은 LR 320×180 → SR 1280×720, T4, 배치 1, FP32.</p></div>
+  <figure class='mat '><img src='assets/curves.png' alt='구성별 학습 손실 곡선, 시드 평균'></figure>
+</div></div><footer><span>출처 results/aggregated/tables/training_times.csv, figures/learning_curves.png</span><span>실행 19개, freeze-2026-12-05</span><span>15 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>15</b><span>결과</span><span>0:30</span></p>
+    <h4>말할 내용</h4><ul><li>PDF 필수 보고 항목(파라미터 수, 추론 시간).</li><li>A 계열의 학습 손실이 높은 것은 에지 항이 더해졌기 때문이지 학습이 덜 된 것이 아니다.</li></ul>
+    <h4>확인 필요</h4><ul class='chk'><li>표의 &#x27;최소–최대&#x27; 범위는 생성 스크립트가 training_times.csv에서 계산한 값입니다. 집계 표에 없는 가공이라 괜찮은지 확인해 주세요.</li></ul>
+  </aside>
+</li>
+<li class="row" id="s16">
+  <section class="slide" aria-label="슬라이드 16"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='past'>결과</li><li class='now'>한계·재현</li></ol><h2>가장 어려운 영상의 촘촘한 줄무늬는 어떤 구성도 복원하지 못했다</h2><div class='body'>
+<figure class='mat wide'><img src='assets/cmp_worst.png' alt='Urban100 img_011의 구성별 SR 결과, 확대 영역은 모두 회색으로 뭉개짐'></figure>
+<p class="note">줄무늬 간격이 LR 영상의 표본화 간격보다 촘촘하면, 안티에일리어싱 축소 단계에서 그 정보가 이미 사라진다(표본화 정리).</p></div><footer><span>출처 results/aggregated/figures/comparison_Urban100_img_011_worst.png</span><span>실행 19개, freeze-2026-12-05</span><span>16 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>16</b><span>한계·재현</span><span>0:30</span></p>
+    <h4>말할 내용</h4><ul><li>한계를 정직하게 보이는 장. 해석상 주의점 5(표본화 정리)와 연결.</li></ul>
+    <h4>확인 필요</h4><ul class='chk'><li>&#x27;표본화 정리&#x27; 설명 문장은 SPEC 주의점 5를 근거로 쓴 해석입니다. 팀이 이 해석에 동의하는지 확인해 주세요.</li></ul>
+  </aside>
+</li>
+<li class="row" id="s17">
+  <section class="slide" aria-label="슬라이드 17"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='past'>결과</li><li class='now'>한계·재현</li></ol><h2>하위 사례: BSD100 167062에서는 에지 손실(A)이 오히려 PSNR(Y)를 낮췄다</h2><div class='body'>
+<div class="cols c2w">
+  <figure class='mat '><img src='assets/case_a.png' alt='BSD100 167062 Bicubic, 베이스라인, +A, HR 영상 비교'></figure>
+  <div class="side">
+    <p class="big-num">-0.169<span> dB</span></p>
+    <p>+A의 BSD100 영상별 Δ 하위 사례, 시드 3개 평균.</p>
+    <p class="note">하위 사례 중에는 평균 Δ가 양수인 경우도 있다(그 구성이 테스트셋 모든 영상을 개선). 그래서 하위 사례는 '나빠진 영상'이 아니라 '개선 폭이 가장 작은 영상'으로 부른다.</p>
+  </div>
+</div></div><footer><span>출처 results/aggregated/tables/case_studies.csv</span><span>실행 19개, freeze-2026-12-05</span><span>17 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>17</b><span>한계·재현</span><span>0:30</span></p>
+    <h4>말할 내용</h4><ul><li>하위 사례가 모두 &#x27;나빠진 영상&#x27;은 아니라는 점을 짚는다(T6.3 해석 메모).</li></ul>
+    
+  </aside>
+</li>
+<li class="row" id="s18">
+  <section class="slide" aria-label="슬라이드 18"><div class="frame"><ol class='rail' aria-label='발표 흐름'><li class='past'>문제</li><li class='past'>진단</li><li class='past'>개선</li><li class='past'>공정 비교</li><li class='past'>결과</li><li class='now'>한계·재현</li></ol><h2>결론: 제안 구성은 Y 채널 처리(+B)이고, 그 이득이 목표와 지표를 Y로 맞춘 데서 왔음을 나눠 보였다</h2><div class='body'>
+<div class="cols c2w">
+  <div>
+    <h3>확인한 것</h3>
+    <ul>
+      <li>학습한 모든 구성이 네 테스트셋에서 베이스라인보다 PSNR(Y)가 높다.</li>
+      <li>제안 구성 +B는 네 테스트셋 모두 Δ가 시드 흔들림보다 크고, 이득은 목표-지표 정렬에서 왔다.</li>
+      <li>에지 손실(A)은 Y 채널 모델 위에서 PSNR(Y)를 낮춰 채택하지 않았다.</li>
+      <li>+C가 가장 높았지만 승격하지 않아 조합은 검증하지 않았고, 단독 결과로만 보고한다.</li>
+    </ul>
+    <h3>재현</h3>
+    <p class="code">python scripts/verify_snapshot.py --freeze-tag freeze-2026-12-05</p>
+    <p class="small">모든 표와 그림은 실행 기록 19개에서 스크립트로 만들었고, 동결 태그로 확인할 수 있다.</p>
+  </div>
+  <div>
+    <h3>해석상 주의점</h3>
+    <ul class="caveats">
+      <li>B에는 색 공간 변경, 용량 감소(약 33%), 목표-지표 정렬이 함께 들어 있다.</li>
+      <li>A와 C는 둘 다 고주파 복원을 유도해 효과가 겹칠 수 있다.</li>
+      <li>에지 손실이 강하면 전체 PSNR(Y)을 깎을 수 있다.</li>
+      <li>B 계열은 RGB로 되돌리며 Y 값이 바뀐다(최대 0.0031 dB).</li>
+      <li>PSNR이 오른 구성도 LPIPS는 나빠졌다.</li>
+    </ul>
+    <table class='t t-small'><thead><tr><th>RGB 복원 전−후 PSNR(Y)</th><th>Set5</th><th>Set14</th><th>BSD100</th><th>Urban100</th></tr></thead><tbody><tr><th scope='row'>+B</th><td class='num'>-0.0031</td><td class='num'>-0.0003</td><td class='num'>+0.0003</td><td class='num'>-0.0017</td></tr><tr><th scope='row'>+A+B</th><td class='num'>-0.0029</td><td class='num'>-0.0004</td><td class='num'>-0.0002</td><td class='num'>-0.0019</td></tr></tbody></table>
+  </div>
+</div></div><footer><span>출처 results/aggregated/tables/*, docs/SPEC.md 해석상 주의점</span><span>실행 19개, freeze-2026-12-05</span><span>18 / 18</span></footer></div></section>
+  <aside class="note-col">
+    <p class="nhead"><b>18</b><span>한계·재현</span><span>1:00</span></p>
+    <h4>말할 내용</h4><ul><li>시드 3개라 유의성은 주장하지 않는다는 점을 마지막에 한 번 더 말한다.</li></ul>
+    
+  </aside>
+</li></ol>
+</body>
+</html>
